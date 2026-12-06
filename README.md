@@ -57,6 +57,19 @@ PRDs: openpak/prds (private)
 
 Live compatibility status: [openpak.org/titles](https://openpak.org/titles)
 
+## Local testing and contributing
+
+Run the clean-checkout check without owner credentials or production access:
+
+```sh
+GOWORK=off go vet ./... && GOWORK=off go test -race ./...
+```
+
+Tests run offline with synthetic tenant/session fixtures and zero production credentials.
+
+- **Quickstart & starter tasks:** [Repository quickstarts](https://docs.openpak.org/contributors/quickstarts/) · [Contributor backlog](https://docs.openpak.org/contributors/backlog/) · [Ports](https://docs.openpak.org/contributors/ports/)
+- **Owner & triage:** `switch` team · [Issues](https://github.com/openpak/npln/issues) · [CONTRIBUTING.md](https://github.com/openpak/.github/blob/main/CONTRIBUTING.md) · [SECURITY.md](https://github.com/openpak/.github/blob/main/SECURITY.md)
+
 ## Licence
 
 AGPL-3.0-only. See [LICENSE](LICENSE).
