@@ -28,9 +28,14 @@ type traceCreds struct {
 }
 
 func (c traceCreds) ServerHandshake(raw net.Conn) (net.Conn, credentials.AuthInfo, error) {
-	conn, info, err := c.TransportCredentials.ServerHandshake(raw)
+	wrapped, perr := unwrapProxy(raw)
+	if perr != nil {
+		log.Printf("[H2] TLS handshake failed client=%s: %s", clientTag(wrapped.RemoteAddr()), strings.SplitN(perr.Error(), ":", 2)[0])
+		return nil, nil, perr
+	}
+	conn, info, err := c.TransportCredentials.ServerHandshake(wrapped)
 	if err != nil {
-		log.Printf("[H2] TLS handshake failed: %s", strings.SplitN(err.Error(), ":", 2)[0])
+		log.Printf("[H2] TLS handshake failed client=%s: %s", clientTag(wrapped.RemoteAddr()), strings.SplitN(err.Error(), ":", 2)[0])
 		return conn, info, err
 	}
 	t := &traceConn{Conn: conn, id: h2ConnSeq.Add(1), start: time.Now()}

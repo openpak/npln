@@ -4,6 +4,7 @@ package main
 
 import (
 	"crypto/tls"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -50,7 +51,13 @@ func main() {
 		NextProtos: []string{"h2"},
 		MinVersion: tls.VersionTLS12,
 		GetConfigForClient: func(hi *tls.ClientHelloInfo) (*tls.Config, error) {
-			log.Printf("[TLS] ClientHello sni=%q alpn=%v", hi.ServerName, hi.SupportedProtos)
+			var remote net.Addr
+			if hi.Conn != nil {
+				remote = hi.Conn.RemoteAddr()
+			}
+			log.Printf("[TLS] ClientHello client=%s sni=%q alpn=%v vers=%v ciphers=%v",
+				clientTag(remote), hi.ServerName, hi.SupportedProtos,
+				formatTLSVersions(hi.SupportedVersions), formatCipherSuites(hi.CipherSuites))
 			return nil, nil
 		},
 	})
@@ -95,6 +102,33 @@ func serveHealth(addr string, title host.Title) {
 	}
 	log.Printf("health endpoint on %s (/health)", addr)
 	go func() { log.Printf("health: %s", redact.Err(http.Serve(ln, mux))) }()
+}
+
+func clientTag(addr net.Addr) string {
+	if addr == nil {
+		return "-"
+	}
+	host := addr.String()
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return redact.Tag(host)
+}
+
+func formatTLSVersions(vers []uint16) []string {
+	out := make([]string, len(vers))
+	for i, v := range vers {
+		out[i] = tls.VersionName(v)
+	}
+	return out
+}
+
+func formatCipherSuites(ciphers []uint16) []string {
+	out := make([]string, len(ciphers))
+	for i, c := range ciphers {
+		out[i] = fmt.Sprintf("0x%04x", c)
+	}
+	return out
 }
 
 func names() []string {
