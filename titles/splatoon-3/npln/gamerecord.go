@@ -24,17 +24,20 @@ type gameRecord struct {
 	ugc *ugcStore
 }
 
-// seasonID is the season the server serves (SelectSeasonSchedules field 2); a VS document on
-// another season makes the game ask for a new season.
-const seasonID = 1
-
 func (g *gameRecord) InitializeAttributes(ctx context.Context, req *toyohrpb.InitializeAttributesRequest) (*toyohrpb.InitializeAttributesResponse, error) {
 	uid := callerUID(ctx)
 	if uid == "" {
 		return nil, status.Error(codes.Unauthenticated, "no bearer token for this call")
 	}
+	season := req.GetInitialVs().GetSeasonId()
+	if season <= 0 {
+		season = req.GetNewSeason().GetSeasonId()
+	}
+	if season <= 0 {
+		season = scheduleSeasonID
+	}
 	kind, fields := "VsUserAttribute", map[string]*commonpb.Value{
-		"season_id": iv(seasonID), "udemae": iv(0), "udemae_point": iv(0), "best_udemae": iv(0),
+		"season_id": iv(int64(season)), "udemae": iv(0), "udemae_point": iv(0), "best_udemae": iv(0),
 		"is_udemae_reset": {ValueType: &commonpb.Value_BooleanValue{BooleanValue: false}},
 	}
 	if req.GetInitialCoop() != nil || req.GetCoopShift() != nil || req.GetCoopGrade() != nil {

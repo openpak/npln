@@ -143,6 +143,8 @@ func (s *scheduleServer) SelectCoopSchedules(_ context.Context, req *toyohrpb.Se
 	return out, nil
 }
 
+const scheduleSeasonID = 1 // The rotation supplies windows only. Zero is absent from the game table.
+
 func (s *scheduleServer) SelectSeasonSchedules(_ context.Context, req *toyohrpb.SelectSeasonSchedulesRequest) (*toyohrpb.SelectSeasonSchedulesResponse, error) {
 	rot := s.cur.Load()
 	from, to := window(req.GetCurrentTime(), 0)
@@ -153,7 +155,7 @@ func (s *scheduleServer) SelectSeasonSchedules(_ context.Context, req *toyohrpb.
 		}
 		out.Schedules = append(out.Schedules, &toyohrpb.SeasonSchedule{
 			Name:          fmt.Sprintf("%s/seasonSchedules/%d", Tenant, i),
-			Field_2:       1, // the season id the game looks up in its season table; 0 is not in it
+			Field_2:       scheduleSeasonID,
 			StartTime:     ts(w.Start),
 			EndTime:       ts(w.End),
 			ScheduleSetId: SetID(rot),

@@ -75,3 +75,29 @@ func TestInitializeAttributesCoop(t *testing.T) {
 		t.Fatalf("document: %q", r.GetDocument())
 	}
 }
+
+func TestInitializeAttributesVSSeason(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	u := newUGCStore(t.TempDir() + "/ugc.pb")
+	g := &gameRecord{ugc: u}
+	ctx := bearerCtx(1, "u-me")
+	for _, tc := range []struct {
+		req  *toyohrpb.InitializeAttributesRequest
+		want int64
+	}{
+		{&toyohrpb.InitializeAttributesRequest{InitialVs: &toyohrpb.InitializeAttributesRequest_InitialVs{SeasonId: 17}}, 17},
+		{&toyohrpb.InitializeAttributesRequest{NewSeason: &toyohrpb.InitializeAttributesRequest_NewSeason{SeasonId: 18}}, 18},
+		{&toyohrpb.InitializeAttributesRequest{}, scheduleSeasonID},
+	} {
+		r, err := g.InitializeAttributes(ctx, tc.req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := u.docs["services/GameRecord/users/u-me/VsUserAttribute/Data"]
+		for _, attrs := range []*commonpb.MapValue{r.GetAttributes(), doc.GetFields()} {
+			if got := attrs.GetFields()["season_id"].GetIntegerValue(); got != tc.want {
+				t.Fatalf("season_id=%d want %d", got, tc.want)
+			}
+		}
+	}
+}
