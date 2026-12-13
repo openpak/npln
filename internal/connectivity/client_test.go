@@ -65,3 +65,25 @@ func TestRedirectAndBadAllocationAreRejected(t *testing.T) {
 		t.Fatal("credential redirect followed")
 	}
 }
+
+func TestICECounts(t *testing.T) {
+	before := issued.Load()
+	RecordICE(true, true)
+	RecordICE(false, false)
+	key := strings.Repeat("x", 32)
+	t.Setenv("NPLN_DIAGNOSTICS_KEY", key)
+	h := Diagnostics("game")
+	r := httptest.NewRequest("GET", "/internal/network", nil)
+	w := httptest.NewRecorder()
+	h(w, r)
+	if w.Code != 404 {
+		t.Fatal("unprotected counters")
+	}
+	r.Header.Set("Authorization", "Bearer "+key)
+	w = httptest.NewRecorder()
+	h(w, r)
+	var data struct{ Counters map[string]uint64 }
+	if json.Unmarshal(w.Body.Bytes(), &data) != nil || data.Counters["ice_shared"] != before+1 || data.Counters["ice_failed"] == 0 {
+		t.Fatal("missing counters")
+	}
+}

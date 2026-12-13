@@ -670,6 +670,7 @@ func (g *sessionServer) AllocateIceServerSet(ctx context.Context, req *mmpb.Allo
 	var password string
 	shared, err := sharedICE(ctx, h.country)
 	if err != nil {
+		connectivity.RecordICE(true, false)
 		return nil, err
 	}
 	if shared != nil {
@@ -681,6 +682,7 @@ func (g *sessionServer) AllocateIceServerSet(ctx context.Context, req *mmpb.Allo
 		mac.Write([]byte(turnUser))
 		password = base64.StdEncoding.EncodeToString(mac.Sum(nil))
 	}
+	connectivity.RecordICE(shared != nil, true)
 	set := &mmpb.IceServerSet{
 		Name:       tn + "/iceServerSets/static",
 		StunServer: &mmpb.StunServer{Host: stunHost, Port: stunPort, Protocol: mmpb.StunServer_UDP},

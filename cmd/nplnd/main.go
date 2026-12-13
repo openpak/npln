@@ -87,6 +87,7 @@ func serveHealth(addr string, title host.Title) {
 		return
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /internal/network", connectivity.Diagnostics(service))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"ok","service":"` + service + `"}`))

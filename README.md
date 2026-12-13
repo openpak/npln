@@ -73,3 +73,12 @@ Tests run offline with synthetic tenant/session fixtures and zero production cre
 ## Licence
 
 AGPL-3.0-only. See [LICENSE](LICENSE).
+
+### ICE diagnostics
+
+Set a dedicated NPLN_DIAGNOSTICS_KEY of at least 32 bytes to enable
+GET /internal/network with bearer authorization on the health listener.
+Pakka reports successful shared and local ICE credential issuance and
+shared allocation failures in the common session handler. TURN traffic
+and game completion require separate verification. Existing client cache,
+STUN, TURN and regional routing behaviour are unchanged.
