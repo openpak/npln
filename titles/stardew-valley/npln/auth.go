@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"strings"
 	"sync"
 
 	"google.golang.org/grpc/codes"
@@ -20,7 +21,30 @@ import (
 // to host, 2321-5760, with no call made, while the tokens named Stardew).
 type authServer struct {
 	authpb.UnimplementedAuthServer
-	appID string
+	appID  string
+	tenant string
+}
+
+// CreateUser projects an already linked OpenPak identity into this game's
+// tenant. As in IssuePrearrangedUserToken the user path is deterministic, so
+// concurrent retries need no additional account records or client-supplied IDs.
+func (s *authServer) CreateUser(ctx context.Context, req *authpb.CreateUserRequest) (*authpb.User, error) {
+	if req.GetParent() == "" {
+		return nil, status.Error(codes.InvalidArgument, "tenant required")
+	}
+	if req.GetParent() != s.tenant || tenantFromCtx(ctx) != s.tenant {
+		return nil, status.Error(codes.PermissionDenied, "wrong tenant")
+	}
+	ext := req.GetExternalIdToken()
+	if ai, _ := appClaims(ext.GetNsaIdToken()); ai != "" && !strings.EqualFold(ai, s.appID) {
+		return nil, status.Error(codes.PermissionDenied, "wrong title")
+	}
+	pid, path, err := gatedIdentity(ext, s.tenant)
+	if err != nil {
+		return nil, err
+	}
+	proven(ctx, pid, path)
+	return &authpb.User{Name: path}, nil
 }
 
 // IssuePrearrangedUserToken is Stardew's first RPC (confirmed 2026-09-01), sent on two connections.

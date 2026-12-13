@@ -2,11 +2,13 @@ package npln
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -76,5 +78,83 @@ func TestIssueTokenTrustsOnlyItsOwnConnection(t *testing.T) {
 	}
 	if _, err := back.IssueToken(ctx, &authpb.IssueTokenRequest{User: me, ExternalIdToken: garbage}); err != nil {
 		t.Fatalf("reconnected with a bearer: %v", err)
+	}
+}
+
+func TestCreateUserForSharedTitles(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/test.pem")
+	t.Setenv("NX_INTERNAL_KEY", "test")
+	adapter := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/internal/switch/identity" || r.Header.Get("X-Internal-Key") != "test" {
+			t.Error("wrong adapter request")
+			w.WriteHeader(400)
+			return
+		}
+		var input struct{ OpenPak string }
+		if json.NewDecoder(r.Body).Decode(&input) != nil || input.OpenPak != "fixture" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		fmt.Fprint(w, `{"pid":1800000005,"baas_user_id":"9198f6a6930b5fd1"}`)
+	}))
+	defer adapter.Close()
+	oldURL, oldTenant, oldOptions := adapterURL, Tenant, titleOptions
+	adapterURL = adapter.URL
+	defer func() { adapterURL, Tenant, titleOptions = oldURL, oldTenant, oldOptions }()
+	for _, game := range []struct{ name, tenant, app string }{
+		{"jamboree", "tenants/t-adf89f68-lp1", "0100965017338000"},
+		{"arceus", "tenants/t-e047112f-lp1", "01001f5010dfa000"},
+		{"rise", "tenants/t-e1c218b5-lp1", "0100b04011742000"},
+	} {
+		t.Run(game.name, func(t *testing.T) {
+			lis, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := NewServer(nil, game.tenant, game.app)
+			go srv.Serve(lis)
+			defer srv.Stop()
+			conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			c := authpb.NewAuthClient(conn)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			token := func(app, claim string) *authpb.ExternalIdToken {
+				payload := fmt.Sprintf(`{"openpak":%q,"nintendo":{"ai":%q}}`, claim, app)
+				return &authpb.ExternalIdToken{Token: &authpb.ExternalIdToken_NsaIdToken{NsaIdToken: "header." + b64u([]byte(payload)) + ".sig"}}
+			}
+			ext := token(game.app, "fixture")
+			req := &authpb.CreateUserRequest{Parent: game.tenant, ExternalIdToken: ext}
+			want := game.tenant + "/users/" + userID("9198f6a6930b5fd1")
+			for range 2 {
+				u, err := c.CreateUser(ctx, req)
+				if err != nil || u.GetName() != want || u.GetAccount() != "" || u.GetShortId() != 0 {
+					t.Fatalf("create: %v %v", u, err)
+				}
+				req.User = &authpb.User{Name: "foreign", Account: "other", ShortId: 42}
+			}
+			issued, err := c.IssueToken(ctx, &authpb.IssueTokenRequest{User: want, ExternalIdToken: ext})
+			if err != nil || issued.GetToken().GetUser() != want || issued.GetToken().GetAccessToken() == "" {
+				t.Fatalf("issue after create: %v", err)
+			}
+			for _, bad := range []*authpb.CreateUserRequest{
+				{Parent: game.tenant}, {Parent: StardewTenant, ExternalIdToken: ext},
+				{Parent: game.tenant, ExternalIdToken: token(AppID, "fixture")},
+				{Parent: game.tenant, ExternalIdToken: token(game.app, "refused")},
+			} {
+				if _, err := c.CreateUser(ctx, bad); status.Code(err) != codes.PermissionDenied {
+					t.Fatalf("expected refusal, got %v", err)
+				}
+			}
+			if _, err := c.CreateUser(metadata.AppendToOutgoingContext(ctx, "npln-tenant-id", "wrong"), req); status.Code(err) != codes.PermissionDenied {
+				t.Fatal(err)
+			}
+			if _, err := c.CreateUser(ctx, &authpb.CreateUserRequest{}); status.Code(err) != codes.InvalidArgument {
+				t.Fatal(err)
+			}
+		})
 	}
 }

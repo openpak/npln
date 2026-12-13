@@ -224,7 +224,7 @@ func NewServer(creds credentials.TransportCredentials, tenant, appID string, tit
 		opts = append(opts, grpc.Creds(creds))
 	}
 	s := grpc.NewServer(opts...)
-	authpb.RegisterAuthServer(s, &authServer{appID: appID})
+	authpb.RegisterAuthServer(s, &authServer{appID: appID, tenant: Tenant})
 	friendspb.RegisterFriendsServer(s, &friendsServer{})
 	friendspb.RegisterPresenceServiceServer(s, &presenceServer{})
 	mm := newSessionServer()
