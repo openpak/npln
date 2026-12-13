@@ -17,7 +17,9 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/openpak/npln/bans"
 	authpb "github.com/openpak/npln/proto/auth/v1"
+	ugcpb "github.com/openpak/npln/proto/ugcstore/v1"
 )
 
 // A re-issue without a provable token passes only for the user this same connection proved.
@@ -90,14 +92,21 @@ func TestCreateUserForSharedTitles(t *testing.T) {
 			w.WriteHeader(400)
 			return
 		}
-		var input struct{ OpenPak string }
-		if json.NewDecoder(r.Body).Decode(&input) != nil || input.OpenPak != "fixture" {
+		var input struct {
+			OpenPak string
+			PID     uint64
+		}
+		if json.NewDecoder(r.Body).Decode(&input) != nil || (input.OpenPak != "fixture" && input.PID != 1800000005) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
 		fmt.Fprint(w, `{"pid":1800000005,"baas_user_id":"9198f6a6930b5fd1"}`)
 	}))
 	defer adapter.Close()
+	t.Setenv("NPLN_UGC_FILE", t.TempDir()+"/ugc.json")
+	oldGate := bans.Default
+	bans.Default = bans.New(adapter.URL, "test")
+	defer func() { bans.Default = oldGate }()
 	oldURL, oldTenant, oldOptions := adapterURL, Tenant, titleOptions
 	adapterURL = adapter.URL
 	defer func() { adapterURL, Tenant, titleOptions = oldURL, oldTenant, oldOptions }()
@@ -111,7 +120,7 @@ func TestCreateUserForSharedTitles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			srv := NewServer(nil, game.tenant, game.app)
+			srv := NewServer(nil, game.tenant, game.app, Options{UGC: game.name == "jamboree"})
 			go srv.Serve(lis)
 			defer srv.Stop()
 			conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -139,6 +148,24 @@ func TestCreateUserForSharedTitles(t *testing.T) {
 			issued, err := c.IssueToken(ctx, &authpb.IssueTokenRequest{User: want, ExternalIdToken: ext})
 			if err != nil || issued.GetToken().GetUser() != want || issued.GetToken().GetAccessToken() == "" {
 				t.Fatalf("issue after create: %v", err)
+			}
+			if game.name == "jamboree" {
+				store := ugcpb.NewUgcstoreClient(conn)
+				name := game.tenant + "/documents/players/" + lastSeg(want)
+				read := &ugcpb.GetDocumentRequest{Name: name}
+				if _, err := store.GetDocument(ctx, read); status.Code(err) != codes.Unauthenticated {
+					t.Fatalf("anonymous read: %v", err)
+				}
+				signed := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+issued.GetToken().GetAccessToken())
+				if _, err := store.GetDocument(signed, read); status.Code(err) != codes.NotFound {
+					t.Fatalf("first read: %v", err)
+				}
+				if _, err := store.CommitDocuments(signed, putDoc(name, nil)); err != nil {
+					t.Fatal(err)
+				}
+				if doc, err := store.GetDocument(signed, read); err != nil || doc.GetName() != name {
+					t.Fatalf("read after write: %v", err)
+				}
 			}
 			for _, bad := range []*authpb.CreateUserRequest{
 				{Parent: game.tenant}, {Parent: StardewTenant, ExternalIdToken: ext},
