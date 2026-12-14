@@ -39,7 +39,7 @@ module under `titles/` and one line to `titles/titles.go`.
 
 | Endpoint | What | Served by |
 | --- | --- | --- |
-| `NPLN_LISTEN` (per title) | NPLN gRPC services over TLS | `cmd/nplnd`, then the title's `Run` |
+| `NPLN_LISTEN` (per title) | NPLN gRPC services over TLS | `cmd/nplnd`, with the title's `NewServer` |
 | `HEALTH_LISTEN` (per title) | Plain `/health` | `cmd/nplnd` |
 
 ## Run

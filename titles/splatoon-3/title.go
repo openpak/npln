@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
 	host "github.com/openpak/npln"
@@ -28,15 +29,15 @@ var Title = host.Title{
 	Name:         "splatoon-3",
 	Listen:       ":21012",
 	HealthListen: ":21013",
-	Run:          run,
+	NewServer:    newServer,
 	Routes:       routes,
 }
 
-func run(creds credentials.TransportCredentials, lis net.Listener) error {
+func newServer(creds credentials.TransportCredentials, lis net.Listener) (*grpc.Server, error) {
 	rotPath := env("NPLN_ROTATION", "rotation.json")
 	rot, err := keepRotation(rotPath)
 	if rot == nil {
-		return fmt.Errorf("%w\n\nRefusing to start: serving this rotation risks aborting the console. Delete it and the server writes a fresh one", err)
+		return nil, fmt.Errorf("%w\n\nRefusing to start: serving this rotation risks aborting the console. Delete it and the server writes a fresh one", err)
 	}
 	log.Printf("rotation %s: %d vs, %d coop, %d season, %d league, runs to %s",
 		rotPath, len(rot.Vs), len(rot.Coop), len(rot.Season), len(rot.League), rot.VsEnd().Format(time.RFC3339))
@@ -57,10 +58,14 @@ func run(creds credentials.TransportCredentials, lis net.Listener) error {
 			log.Printf("session endpoint: cannot listen on %s: %s", sessionAddr, redact.Err(err))
 		} else {
 			log.Printf("session/gamesync endpoint on %s (gRPC/TLS)", sessionAddr)
-			go func() { log.Printf("session endpoint: %s", redact.Err(srv.Serve(sl))) }()
+			go func() {
+				if err := srv.Serve(sl); err != nil && err != grpc.ErrServerStopped {
+					log.Printf("session endpoint: %s", redact.Err(err))
+				}
+			}()
 		}
 	}
-	return srv.Serve(lis)
+	return srv, nil
 }
 
 // keepRotation renews the rotation file when it is missing or close to running out, and returns

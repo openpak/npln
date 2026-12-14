@@ -3,14 +3,18 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"sort"
 	"strings"
+	"syscall"
+	"time"
 
 	"google.golang.org/grpc/credentials"
 
@@ -76,15 +80,29 @@ func main() {
 	if connectivityClient != nil {
 		log.Print("shared connectivity enabled for NPLN ICE allocation")
 	}
-	serveHealth(env("HEALTH_LISTEN", title.HealthListen), title)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	gs, err := title.NewServer(creds, lis)
+	if err != nil {
+		log.Fatal(err)
+	}
+	health := serveHealth(env("HEALTH_LISTEN", title.HealthListen), title)
 	log.Printf("%s NPLN server listening on %s (gRPC/TLS)", title.Name, addr)
-	log.Fatal(title.Run(creds, lis))
+	errs := make(chan error, 1)
+	go func() { errs <- gs.Serve(lis) }()
+	select {
+	case err := <-errs:
+		log.Fatalf("tenant listener stopped: %s", redact.Err(err))
+	case <-ctx.Done():
+	}
+	stop()
+	drain(6*time.Second, gs, health)
 }
 
-func serveHealth(addr string, title host.Title) {
+func serveHealth(addr string, title host.Title) *http.Server {
 	service := title.Name
 	if addr == "" {
-		return
+		return nil
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /internal/network", connectivity.Diagnostics(service))
@@ -99,10 +117,16 @@ func serveHealth(addr string, title host.Title) {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		log.Printf("health: cannot listen on %s: %s", addr, redact.Err(err))
-		return
+		return nil
 	}
 	log.Printf("health endpoint on %s (/health)", addr)
-	go func() { log.Printf("health: %s", redact.Err(http.Serve(ln, mux))) }()
+	srv := &http.Server{Handler: mux, Addr: addr}
+	go func() {
+		if err := srv.Serve(ln); err != http.ErrServerClosed {
+			log.Printf("health: %s", redact.Err(err))
+		}
+	}()
+	return srv
 }
 
 func clientTag(addr net.Addr) string {

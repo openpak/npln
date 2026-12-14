@@ -49,7 +49,7 @@ unset, or no nodes, everything is answered from home as before. `OPENPAK_REGIONS
 
 - `cmd/nplnd` owns what every title needs identically: the TLS listener on the tenant port
   (`NPLN_LISTEN`, `CERT_FILE`, `KEY_FILE`), the plain `/health` (`HEALTH_LISTEN`) and the
-  `NPLN_TURN_SECRET` check. It then hands the listener to the title's `Run`.
+  `NPLN_TURN_SECRET` check. Each title's `NewServer` returns the gRPC server shared by the tenant and session listeners.
 
 ## UGC store
 
@@ -79,3 +79,10 @@ NPLN_TITLE=stardew-valley NPLN_TURN_SECRET=… CERT_FILE=… KEY_FILE=… go run
 Every environment variable a title read before is unchanged; `NPLN_TITLE` is the only new one.
 The former `stardew-valley` and `splatoon-3` repositories are archived; their history is merged
 here.
+
+## Graceful shutdown
+
+Send `SIGTERM` or `SIGINT` and allow at least 10 seconds before a forced stop.
+The process drains the tenant, session and health listeners for up to six seconds.
+Connections still open at the deadline are closed. A normal stop exits with
+status zero. Check the logs for interrupted requests before retrying a write.

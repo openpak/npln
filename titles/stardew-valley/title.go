@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
 	emit "github.com/openpak/rewards-emit"
@@ -20,7 +21,7 @@ var Title = host.Title{
 	Name:         "stardew-valley",
 	Listen:       ":21010",
 	HealthListen: ":21011",
-	Run: func(creds credentials.TransportCredentials, lis net.Listener) error {
+	NewServer: func(creds credentials.TransportCredentials, lis net.Listener) (*grpc.Server, error) {
 		srv := npln.NewServer(creds, npln.StardewTenant, npln.AppID, npln.Options{
 			Rewards: emit.FromEnv("npln-stardew-valley"), RewardsMetric: "game_sessions.stardew-valley",
 		})
@@ -37,10 +38,14 @@ var Title = host.Title{
 				log.Printf("session endpoint: cannot listen on %s: %s", addr, redact.Err(err))
 			} else {
 				log.Printf("session/gamesync endpoint on %s (gRPC/TLS)", addr)
-				go func() { log.Printf("session endpoint: %s", redact.Err(srv.Serve(sl))) }()
+				go func() {
+					if err := srv.Serve(sl); err != nil && err != grpc.ErrServerStopped {
+						log.Printf("session endpoint: %s", redact.Err(err))
+					}
+				}()
 			}
 		}
-		return srv.Serve(lis)
+		return srv, nil
 	},
 }
 

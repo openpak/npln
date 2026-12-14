@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
 	emit "github.com/openpak/rewards-emit"
@@ -34,10 +35,10 @@ func Title(name, titleID, listen, healthListen, session, defaultTenant string, o
 		Name:         name,
 		Listen:       listen,
 		HealthListen: healthListen,
-		Run: func(creds credentials.TransportCredentials, lis net.Listener) error {
+		NewServer: func(creds credentials.TransportCredentials, lis net.Listener) (*grpc.Server, error) {
 			tenant, err := Tenant(defaultTenant)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			srv := npln.NewServer(creds, tenant, strings.ToLower(titleID), withRewards(name, opts)...)
 			if addr := env("NPLN_SESSION_LISTEN", session); addr != "" && addr != lis.Addr().String() {
@@ -45,10 +46,14 @@ func Title(name, titleID, listen, healthListen, session, defaultTenant string, o
 					log.Printf("session endpoint: cannot listen on %s: %s", addr, redact.Err(err))
 				} else {
 					log.Printf("session/gamesync endpoint on %s (gRPC/TLS)", addr)
-					go func() { log.Printf("session endpoint: %s", redact.Err(srv.Serve(sl))) }()
+					go func() {
+						if err := srv.Serve(sl); err != nil && err != grpc.ErrServerStopped {
+							log.Printf("session endpoint: %s", redact.Err(err))
+						}
+					}()
 				}
 			}
-			return srv.Serve(lis)
+			return srv, nil
 		},
 	}
 }
