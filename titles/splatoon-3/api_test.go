@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/openpak/npln/titles/splatoon-3/npln"
 	"github.com/openpak/npln/titles/splatoon-3/rotation"
 )
 
@@ -35,5 +38,72 @@ func TestScheduleJSON(t *testing.T) {
 	serveSchedule(bad, httptest.NewRequest("GET", "/api/v1/schedule.json?from=x", nil))
 	if bad.Code != http.StatusBadRequest {
 		t.Fatalf("bad from: %d", bad.Code)
+	}
+}
+
+func TestFestAdminAPI(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("NPLN_ROTATION", filepath.Join(dir, "rotation.json"))
+	npln.Fests.Reset()
+	defer npln.Fests.Reset()
+
+	mux := http.NewServeMux()
+	routes(mux)
+
+	call := func(method, path, key, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if key != "" {
+			req.Header.Set("X-Internal-Key", key)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Unconfigured admin key returns 404.
+	if rec := call("POST", "/internal/v1/fests/validate", "anything", `{}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("unset key: want 404, got %d", rec.Code)
+	}
+
+	t.Setenv("NPLN_FEST_ADMIN_KEY", "s3-admin-secret")
+	if rec := call("PUT", "/internal/v1/fests", "wrong", `{}`); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("bad key: want 401, got %d", rec.Code)
+	}
+
+	now := time.Now().UTC()
+	payload, _ := json.Marshal(npln.FestDef{
+		ID:               "JUEA-00201",
+		Regions:          []string{"us", "eu"},
+		GameData:         "juea-ability",
+		GameDataRevision: "204e19c6",
+		Teams:            []string{"alpha", "bravo", "charlie"},
+		Open:             now.Add(-time.Hour),
+		Start:            now.Add(time.Hour),
+		Mid:              now.Add(2 * time.Hour),
+		End:              now.Add(3 * time.Hour),
+		Close:            now.Add(4 * time.Hour),
+	})
+
+	if rec := call("POST", "/internal/v1/fests/validate", "s3-admin-secret", string(payload)); rec.Code != http.StatusOK {
+		t.Fatalf("validate: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call("POST", "/internal/v1/fests/validate", "s3-admin-secret", `{"id":"x"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad validate: %d %s", rec.Code, rec.Body.String())
+	}
+
+	if rec := call("PUT", "/internal/v1/fests", "s3-admin-secret", string(payload)); rec.Code != http.StatusOK {
+		t.Fatalf("upsert: %d %s", rec.Code, rec.Body.String())
+	}
+
+	list := call("GET", "/api/v1/fests.json", "", "")
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), "JUEA-00201") {
+		t.Fatalf("list: %d %s", list.Code, list.Body.String())
+	}
+
+	if rec := call("DELETE", "/internal/v1/fests/JUEA-00201", "s3-admin-secret", ""); rec.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call("DELETE", "/internal/v1/fests/JUEA-00201", "s3-admin-secret", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("delete missing: %d %s", rec.Code, rec.Body.String())
 	}
 }

@@ -11,6 +11,9 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.16.0 — 2026-12-14
+- **Splatoon 3 Splatfest persistence & admin API** (openpak/prds#268): persist fest definitions in Postgres (`npln.blobs`, kind `fests`, key `all`, importing any existing `fests.json` once) and expose `POST /internal/v1/fests/validate`, `PUT /internal/v1/fests`, and `DELETE /internal/v1/fests/{id}` on the internal health listener gated by `NPLN_FEST_ADMIN_KEY` (`X-Internal-Key`, `404` when unset) for Pakka orchestration.
+
 ## v0.15.2 — 2026-11-04
 - **Permanent state** (openpak/prds#85): the Hydro datastore (contents and their etags) and the Messaging queues (messages waiting for an ack, RecvAck
   waiting for the sender, and the resume-token counter) are written through to Postgres (`npln.blobs`, kinds `hydro`, `msg`, `msgseq`; the

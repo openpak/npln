@@ -5,10 +5,23 @@ one RPC at a time.
 
 ## Defining a fest
 
-`fests.json` on the state volume (`NPLN_FEST_FILE`; default next to `rotation.json`, so
-`/app/state/fests.json`). Re-read when the file changes, no restart. Format is documented at the top
-of `npln/festfile.go`. A definition with times not strictly ordered `open < start < mid < end <
-close` is skipped with a log line. Example replaying the captured pack in the prod BCAT dataset:
+When `NPLN_DATABASE_URL` is configured, fest definitions are persisted in Postgres
+(`npln.blobs`, kind `fests`, key `all`); any pre-existing `fests.json` is imported once on
+startup. Without `NPLN_DATABASE_URL`, definitions are read from `fests.json` on the state
+volume (`NPLN_FEST_FILE`; default next to `rotation.json`, so `/app/state/fests.json`,
+re-read when the file changes).
+
+When `NPLN_FEST_ADMIN_KEY` is set, the health listener (`HEALTH_LISTEN`, `:21013`) also
+serves internal management endpoints (authenticated with `X-Internal-Key`, `404` when unset)
+so Pakka can validate, schedule/update, and cancel fests:
+
+- `POST /internal/v1/fests/validate` — validate a definition without persisting it
+- `PUT /internal/v1/fests` — validate and upsert a fest definition
+- `DELETE /internal/v1/fests/{id}` — remove a scheduled fest definition
+
+Format is documented at the top of `npln/festfile.go`. A definition with times not strictly
+ordered `open < start < mid < end < close` is skipped with a log line. Example replaying the
+captured pack in the prod BCAT dataset:
 
 ```json
 {"fests":[{"id":"JUEA-00201","regions":[],"game_data":"juea-ability",

@@ -2,7 +2,8 @@ package npln
 
 // festfile — the operator's Splatfest definition and the stored team choices.
 //
-// fests.json (NPLN_FEST_FILE, default next to the rotation; re-read when it changes):
+// fests.json (NPLN_FEST_FILE, default next to the rotation; re-read when it changes when
+// running without Postgres):
 //
 //	{"fests":[{
 //	  "id": "JUEA-00201",                  // the fest id; resource names use it
@@ -17,12 +18,16 @@ package npln
 //	  "close": "2026-11-09T06:00:00Z"      // entries refused and schedule dropped after this
 //	}]}
 //
-// Entries are kept in festentries.json beside it (one team per player and fest, first choice
-// wins), rewritten atomically. A definition whose times are not strictly ordered
+// When NPLN_DATABASE_URL is configured, definitions (kind "fests", key "all") and entries (kind
+// "festentries", key "all") are kept in Postgres npln.blobs; any pre-existing fests.json or
+// festentries.json is imported once on first start. Otherwise definitions are read from
+// fests.json and entries are kept in festentries.json beside it (one team per player and fest,
+// first choice wins), rewritten atomically. A definition whose times are not strictly ordered
 // open < start < mid < end < close is skipped with a log line, never served.
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -48,7 +53,11 @@ const (
 	festClosed    festState = "closed"
 )
 
-type festDef struct {
+// ErrBadFest marks invalid operator-supplied Splatfest definitions.
+var ErrBadFest = errors.New("invalid splatfest definition")
+
+// FestDef defines one Splatoon 3 Splatfest.
+type FestDef struct {
 	ID               string    `json:"id"`
 	Regions          []string  `json:"regions"`
 	GameData         string    `json:"game_data"`
@@ -61,20 +70,74 @@ type festDef struct {
 	Close            time.Time `json:"close"`
 }
 
-func (d *festDef) valid() error {
+type festDef = FestDef
+
+func (d *FestDef) valid() error {
 	if d.ID == "" || strings.Contains(d.ID, "/") {
-		return fmt.Errorf("bad id %q", d.ID)
+		return fmt.Errorf("%w: bad id %q", ErrBadFest, d.ID)
 	}
 	t := []time.Time{d.Open, d.Start, d.Mid, d.End, d.Close}
 	for i := 1; i < len(t); i++ {
 		if t[i-1].IsZero() || !t[i].After(t[i-1]) {
-			return fmt.Errorf("times must be strictly ordered open < start < mid < end < close")
+			return fmt.Errorf("%w: times must be strictly ordered open < start < mid < end < close", ErrBadFest)
 		}
 	}
 	return nil
 }
 
-func (d *festDef) state(now time.Time) festState {
+// ValidateAdmin normalizes and validates a fest submitted through the internal admin API.
+func (d *FestDef) ValidateAdmin() error {
+	d.ID = strings.TrimSpace(d.ID)
+	d.GameData = strings.TrimSpace(d.GameData)
+	d.GameDataRevision = strings.TrimSpace(d.GameDataRevision)
+	if err := d.valid(); err != nil {
+		return err
+	}
+	if d.GameData == "" {
+		return fmt.Errorf("%w: game_data is required", ErrBadFest)
+	}
+	if d.GameDataRevision == "" {
+		return fmt.Errorf("%w: game_data_revision is required", ErrBadFest)
+	}
+	if len(d.Teams) < 2 || len(d.Teams) > 3 {
+		return fmt.Errorf("%w: teams must have 2 or 3 entries", ErrBadFest)
+	}
+	seenTeam := map[string]bool{}
+	teams := make([]string, 0, len(d.Teams))
+	for _, raw := range d.Teams {
+		t := strings.TrimSpace(raw)
+		if t == "" || strings.Contains(t, "/") {
+			return fmt.Errorf("%w: invalid team %q", ErrBadFest, raw)
+		}
+		low := strings.ToLower(t)
+		if seenTeam[low] {
+			return fmt.Errorf("%w: duplicate team %q", ErrBadFest, t)
+		}
+		seenTeam[low] = true
+		teams = append(teams, t)
+	}
+	d.Teams = teams
+
+	seenReg := map[string]bool{}
+	var regs []string
+	for _, raw := range d.Regions {
+		r := strings.ToLower(strings.TrimSpace(raw))
+		if r == "" {
+			continue
+		}
+		if strings.Contains(r, "/") {
+			return fmt.Errorf("%w: invalid region %q", ErrBadFest, raw)
+		}
+		if !seenReg[r] {
+			seenReg[r] = true
+			regs = append(regs, r)
+		}
+	}
+	d.Regions = regs
+	return nil
+}
+
+func (d *FestDef) state(now time.Time) festState {
 	switch {
 	case now.Before(d.Open):
 		return festScheduled
@@ -88,7 +151,7 @@ func (d *festDef) state(now time.Time) festState {
 	return festClosed
 }
 
-func (d *festDef) hasTeam(t string) bool {
+func (d *FestDef) hasTeam(t string) bool {
 	if len(d.Teams) == 0 {
 		return t != ""
 	}
@@ -100,7 +163,7 @@ func (d *festDef) hasTeam(t string) bool {
 	return false
 }
 
-func (d *festDef) inRegion(r string) bool {
+func (d *FestDef) inRegion(r string) bool {
 	r = strings.ToLower(lastSeg(r))
 	if len(d.Regions) == 0 || r == "" {
 		return true
@@ -113,7 +176,7 @@ func (d *festDef) inRegion(r string) bool {
 	return false
 }
 
-func (d *festDef) schedule(tenant, target string) *toyohrpb.FestSchedule {
+func (d *FestDef) schedule(tenant, target string) *toyohrpb.FestSchedule {
 	pub := map[string]*toyohrpb.FestPublishment{}
 	regions := d.Regions
 	for _, r := range regions {
@@ -138,19 +201,58 @@ type festEntryRec struct {
 	Created time.Time `json:"created"`
 }
 
-// festStore holds the definitions (reloaded on file change) and the entries.
+// festStore holds the definitions (reloaded on file change or backed by Postgres) and the entries.
 type festStore struct {
-	mu      sync.Mutex
-	path    string
-	entries string
-	mtime   time.Time
-	defs    []festDef
-	ent     map[string]map[string]festEntryRec // fest id -> user id -> entry
-	loaded  bool
+	mu       sync.Mutex
+	path     string
+	entries  string
+	mtime    time.Time
+	defs     []FestDef
+	ent      map[string]map[string]festEntryRec // fest id -> user id -> entry
+	loaded   bool
+	dbBacked bool
+	store    *blob.Store // optional override for tests; nil uses blob.Default()
 }
 
-// Fests is the process-wide store; the HTTP view (api) reads it too.
+// Fests is the process-wide store; the HTTP view and admin API read/write it too.
 var Fests = &festStore{}
+
+// Reset clears cached state so the store re-reads configuration and storage on next use.
+func (s *festStore) Reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loaded = false
+	s.dbBacked = false
+	s.mtime = time.Time{}
+	s.defs = nil
+	s.ent = nil
+}
+
+func (s *festStore) blob() *blob.Store {
+	if s.store != nil {
+		return s.store
+	}
+	return blob.Default()
+}
+
+func (s *festStore) parseDefs(b []byte, source string) error {
+	var f struct {
+		Fests []FestDef `json:"fests"`
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		return err
+	}
+	var valid []FestDef
+	for _, d := range f.Fests {
+		if err := d.valid(); err != nil {
+			log.Printf("[Fest] %s: fest %q skipped: %v", source, d.ID, err)
+			continue
+		}
+		valid = append(valid, d)
+	}
+	s.defs = valid
+	return nil
+}
 
 func (s *festStore) init() {
 	if s.loaded {
@@ -163,11 +265,27 @@ func (s *festStore) init() {
 	s.ent = map[string]map[string]festEntryRec{}
 	var b []byte
 	var err error
-	if db := blob.Default(); db != nil {
+	if db := s.blob(); db != nil {
 		var ok bool
 		if b, ok, err = db.Get("festentries", "all"); err == nil && !ok {
 			if b, err = os.ReadFile(s.entries); err == nil { // import the old file, kept in place
 				_, err = db.Import("festentries", "all", b)
+			}
+		}
+		if fb, fok, ferr := db.Get("fests", "all"); ferr == nil && fok {
+			s.dbBacked = true
+			if perr := s.parseDefs(fb, "postgres"); perr != nil {
+				log.Printf("[Fest] postgres defs: %s", redact.Err(perr))
+			}
+		} else if ferr == nil && !fok {
+			s.dbBacked = true
+			if fb, rerr := os.ReadFile(s.path); rerr == nil {
+				if _, ierr := db.Import("fests", "all", fb); ierr != nil {
+					log.Printf("[Fest] import %s: %s", s.path, redact.Err(ierr))
+				}
+				if perr := s.parseDefs(fb, s.path); perr != nil {
+					log.Printf("[Fest] %s: %s", s.path, redact.Err(perr))
+				}
 			}
 		}
 	} else {
@@ -183,6 +301,9 @@ func (s *festStore) init() {
 // refresh re-reads the definition file when it changed. Caller holds the lock.
 func (s *festStore) refresh() {
 	s.init()
+	if s.dbBacked {
+		return
+	}
 	st, err := os.Stat(s.path)
 	if err != nil {
 		if s.defs != nil {
@@ -197,33 +318,141 @@ func (s *festStore) refresh() {
 	s.mtime = st.ModTime()
 	s.defs = nil
 	b, err := os.ReadFile(s.path)
-	var f struct {
-		Fests []festDef `json:"fests"`
-	}
 	if err == nil {
-		err = json.Unmarshal(b, &f)
+		err = s.parseDefs(b, s.path)
 	}
 	if err != nil {
 		log.Printf("[Fest] %s: %s", s.path, redact.Err(err))
 		return
 	}
-	for _, d := range f.Fests {
-		if err := d.valid(); err != nil {
-			log.Printf("[Fest] %s: fest %q skipped: %v", s.path, d.ID, err)
-			continue
+	log.Printf("[Fest] %s: %d fest(s) defined", s.path, len(s.defs))
+}
+
+func (s *festStore) saveDefsLocked() error {
+	payload := struct {
+		Fests []FestDef `json:"fests"`
+	}{Fests: s.defs}
+	if payload.Fests == nil {
+		payload.Fests = []FestDef{}
+	}
+	b, err := json.MarshalIndent(payload, "", " ")
+	if err != nil {
+		return err
+	}
+	if db := s.blob(); db != nil {
+		return db.Put("fests", "all", b)
+	}
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".fests-*.tmp")
+	if err != nil {
+		return err
+	}
+	_, werr := tmp.Write(b)
+	cerr := tmp.Close()
+	if werr != nil {
+		os.Remove(tmp.Name())
+		return werr
+	}
+	if cerr != nil {
+		os.Remove(tmp.Name())
+		return cerr
+	}
+	if err := os.Rename(tmp.Name(), s.path); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	if st, err := os.Stat(s.path); err == nil {
+		s.mtime = st.ModTime()
+	}
+	return nil
+}
+
+func (s *festStore) viewFor(d FestDef, now time.Time) FestView {
+	v := FestView{
+		ID:               d.ID,
+		State:            d.state(now),
+		Regions:          d.Regions,
+		GameData:         d.GameData,
+		GameDataRevision: d.GameDataRevision,
+		Teams:            d.Teams,
+		Entries:          map[string]int{},
+		Times:            map[string]time.Time{"open": d.Open, "start": d.Start, "mid": d.Mid, "end": d.End, "close": d.Close},
+	}
+	for _, e := range s.ent[d.ID] {
+		v.Entries[e.Team]++
+	}
+	return v
+}
+
+// Upsert validates, stores, and persists a Splatfest definition by ID.
+func (s *festStore) Upsert(d FestDef) (FestView, error) {
+	if err := d.ValidateAdmin(); err != nil {
+		return FestView{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+
+	prev := append([]FestDef(nil), s.defs...)
+	replaced := false
+	for i := range s.defs {
+		if s.defs[i].ID == d.ID {
+			s.defs[i] = d
+			replaced = true
+			break
 		}
+	}
+	if !replaced {
 		s.defs = append(s.defs, d)
 	}
-	log.Printf("[Fest] %s: %d fest(s) defined", s.path, len(s.defs))
+	if err := s.saveDefsLocked(); err != nil {
+		s.defs = prev
+		return FestView{}, err
+	}
+	log.Printf("[Fest] upserted fest %s (teams=%v)", d.ID, d.Teams)
+	return s.viewFor(d, time.Now().UTC()), nil
+}
+
+// Delete removes a Splatfest definition by ID and reports whether one existed.
+func (s *festStore) Delete(id string) (bool, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+
+	idx := -1
+	for i := range s.defs {
+		if s.defs[i].ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return false, nil
+	}
+	prev := append([]FestDef(nil), s.defs...)
+	s.defs = append(s.defs[:idx], s.defs[idx+1:]...)
+	if err := s.saveDefsLocked(); err != nil {
+		s.defs = prev
+		return false, err
+	}
+	log.Printf("[Fest] deleted fest %s", id)
+	return true, nil
 }
 
 // active is the fest to announce at now for a region: the earliest-ending one that is open and
 // not closed.
-func (s *festStore) active(now time.Time, region string) *festDef {
+func (s *festStore) active(now time.Time, region string) *FestDef {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refresh()
-	var best *festDef
+	var best *FestDef
 	for i := range s.defs {
 		d := &s.defs[i]
 		if st := d.state(now); st == festScheduled || st == festClosed || !d.inRegion(region) {
@@ -236,7 +465,7 @@ func (s *festStore) active(now time.Time, region string) *festDef {
 	return best
 }
 
-func (s *festStore) byID(id string) *festDef {
+func (s *festStore) byID(id string) *FestDef {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refresh()
@@ -283,7 +512,7 @@ func (s *festStore) saveLocked() error {
 	b, _ := json.MarshalIndent(s.ent, "", " ")
 	var tmp *os.File
 	var err error
-	if db := blob.Default(); db != nil {
+	if db := s.blob(); db != nil {
 		err = db.Put("festentries", "all", b)
 	} else {
 		tmp, err = os.CreateTemp(filepath.Dir(s.entries), ".festentries-*.tmp")
@@ -337,13 +566,7 @@ func (s *festStore) View(now time.Time) []FestView {
 	s.refresh()
 	out := []FestView{}
 	for _, d := range s.defs {
-		v := FestView{ID: d.ID, State: d.state(now), Regions: d.Regions, GameData: d.GameData, GameDataRevision: d.GameDataRevision,
-			Teams: d.Teams, Entries: map[string]int{},
-			Times: map[string]time.Time{"open": d.Open, "start": d.Start, "mid": d.Mid, "end": d.End, "close": d.Close}}
-		for _, e := range s.ent[d.ID] {
-			v.Entries[e.Team]++
-		}
-		out = append(out, v)
+		out = append(out, s.viewFor(d, now))
 	}
 	return out
 }

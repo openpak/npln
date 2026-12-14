@@ -73,3 +73,59 @@ func TestFestFlow(t *testing.T) {
 		t.Fatalf("view: %+v", v)
 	}
 }
+
+func TestFestAdminUpsertAndDelete(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("NPLN_ROTATION", filepath.Join(dir, "rotation.json"))
+	s := &festStore{}
+	now := time.Now().UTC()
+
+	bad := FestDef{ID: "F2", Teams: []string{"alpha"}, GameData: "gd", GameDataRevision: "rev",
+		Open: now, Start: now.Add(time.Hour), Mid: now.Add(2 * time.Hour), End: now.Add(3 * time.Hour), Close: now.Add(4 * time.Hour)}
+	if _, err := s.Upsert(bad); err == nil {
+		t.Fatal("expected team count error")
+	}
+
+	good := FestDef{
+		ID:               "JUEA-00201",
+		Regions:          []string{"US", "eu"},
+		GameData:         "juea-ability",
+		GameDataRevision: "204e19c6",
+		Teams:            []string{"alpha", "bravo", "charlie"},
+		Open:             now.Add(-time.Hour),
+		Start:            now.Add(time.Hour),
+		Mid:              now.Add(2 * time.Hour),
+		End:              now.Add(3 * time.Hour),
+		Close:            now.Add(4 * time.Hour),
+	}
+	v, err := s.Upsert(good)
+	if err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+	if v.ID != "JUEA-00201" || v.State != festAnnounced || len(v.Regions) != 2 || v.Regions[0] != "us" {
+		t.Fatalf("unexpected view: %+v", v)
+	}
+
+	// Update existing definition in place and confirm restart reload sees it.
+	good.Teams = []string{"alpha", "bravo"}
+	if _, err := s.Upsert(good); err != nil {
+		t.Fatalf("update upsert: %v", err)
+	}
+	s2 := &festStore{}
+	views := s2.View(now)
+	if len(views) != 1 || len(views[0].Teams) != 2 {
+		t.Fatalf("reloaded views: %+v", views)
+	}
+
+	removed, err := s2.Delete("JUEA-00201")
+	if err != nil || !removed {
+		t.Fatalf("delete: %v %v", removed, err)
+	}
+	if removed, err := s2.Delete("missing"); err != nil || removed {
+		t.Fatalf("delete missing: %v %v", removed, err)
+	}
+	s3 := &festStore{}
+	if views := s3.View(now); len(views) != 0 {
+		t.Fatalf("expected empty after delete, got %+v", views)
+	}
+}

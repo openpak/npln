@@ -45,3 +45,8 @@ Default window: from two hours ago (the running slot) to 48 h ahead. `400` on a 
 `state`: `scheduled` (before open, not served to consoles) | `announced` (open..start) | `live`
 (start..end) | `final` (end..close) | `closed`. Empty `fests` when none is defined.
 Results / winners are not available (see splatfest.md).
+
+## Internal Splatfest management endpoints (`NPLN_FEST_ADMIN_KEY`)
+
+When `NPLN_FEST_ADMIN_KEY` is set, the same internal listener also serves `POST /internal/v1/fests/validate`,
+`PUT /internal/v1/fests`, and `DELETE /internal/v1/fests/{id}` (authenticated via `X-Internal-Key`; `404` when unset). See [splatfest.md](splatfest.md).

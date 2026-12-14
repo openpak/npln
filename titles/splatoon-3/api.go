@@ -1,19 +1,29 @@
 package splatoon3
 
-// api — a read-only JSON view of the schedule the NPLN toyohr.Schedule service serves, for the
-// shared SplatNet site (and anything else that wants the rotation without speaking gRPC).
+// api — JSON views and internal management endpoints on the plain health listener
+// (HEALTH_LISTEN, 21013 in the container), internal network only.
 //
 //	GET /api/v1/schedule.json[?from=RFC3339][&to=RFC3339]
+//	GET /api/v1/fests.json
 //
-// Served on the plain health listener (HEALTH_LISTEN, 21013 in the container), internal network
-// only; nothing here is secret and nothing is writable. The answer comes from the same loaded
-// rotation the game is served from, through the same derivations (ranked rules per window, the
-// co-op stage), so the site and the console always agree. Interface documented in
-// docs/schedule-api.md.
+// The schedule and fest reads are unauthenticated (read-only) so the shared SplatNet site and
+// Pakka always agree with what the console is served.
+//
+// Internal Splatfest management routes (require NPLN_FEST_ADMIN_KEY in X-Internal-Key; answer
+// 404 when the key is unset):
+//
+//	POST   /internal/v1/fests/validate
+//	PUT    /internal/v1/fests
+//	DELETE /internal/v1/fests/{id}
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -27,6 +37,9 @@ var current atomic.Pointer[rotation.File]
 func routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/schedule.json", serveSchedule)
 	mux.HandleFunc("GET /api/v1/fests.json", serveFests)
+	mux.HandleFunc("POST /internal/v1/fests/validate", festAdminAuth(validateFest))
+	mux.HandleFunc("PUT /internal/v1/fests", festAdminAuth(upsertFest))
+	mux.HandleFunc("DELETE /internal/v1/fests/{id}", festAdminAuth(deleteFest))
 }
 
 var ruleNames = map[int32]string{0: "turf_war", 1: "splat_zones", 2: "tower_control", 3: "rainmaker", 4: "clam_blitz"}
@@ -135,4 +148,84 @@ func serveFests(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "public, max-age=30")
 	_ = json.NewEncoder(w).Encode(map[string]any{"game": "s3", "fests": npln.Fests.View(time.Now().UTC())})
+}
+
+func keyEqual(a, b string) bool {
+	x, y := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
+	return subtle.ConstantTimeCompare(x[:], y[:]) == 1
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func festAdminAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimSpace(os.Getenv("NPLN_FEST_ADMIN_KEY"))
+		if key == "" {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+			return
+		}
+		if !keyEqual(r.Header.Get("X-Internal-Key"), key) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
+		next(w, r)
+	}
+}
+
+func decodeFest(w http.ResponseWriter, r *http.Request) (npln.FestDef, bool) {
+	var def npln.FestDef
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	if err := dec.Decode(&def); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json: " + err.Error()})
+		return def, false
+	}
+	return def, true
+}
+
+func validateFest(w http.ResponseWriter, r *http.Request) {
+	def, ok := decodeFest(w, r)
+	if !ok {
+		return
+	}
+	if err := def.ValidateAdmin(); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "fest": def})
+}
+
+func upsertFest(w http.ResponseWriter, r *http.Request) {
+	def, ok := decodeFest(w, r)
+	if !ok {
+		return
+	}
+	view, err := npln.Fests.Upsert(def)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, npln.ErrBadFest) {
+			status = http.StatusBadRequest
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "fest": view})
+}
+
+func deleteFest(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	removed, err := npln.Fests.Delete(id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if !removed {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
