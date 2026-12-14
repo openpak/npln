@@ -286,6 +286,10 @@ func newToken(pid uint64, userPath, tenant, appID string) *authpb.Token {
 	bans.Default.Remember(lastSeg(userPath), pid)
 	mac := hmac.New(sha256.New, refreshKey())
 	body := fmt.Sprintf("openpak-npln-refresh.%d", pid)
+	// Keep the original format for single-edition titles and existing Scarlet tokens.
+	if titleOptions.AlternateAppID != "" && appID == titleOptions.AlternateAppID {
+		body += "." + appID
+	}
 	mac.Write([]byte(body))
 	return &authpb.Token{
 		User:         userPath,
@@ -295,43 +299,50 @@ func newToken(pid uint64, userPath, tenant, appID string) *authpb.Token {
 	}
 }
 
-func pidFromRefresh(tok string) (uint64, bool) {
+func refreshIdentity(tok string) (uint64, string, bool) {
 	i := strings.LastIndexByte(tok, '.')
 	if i <= 0 || !strings.HasPrefix(tok, "openpak-npln-refresh.") {
-		return 0, false
+		return 0, "", false
 	}
 	mac := hmac.New(sha256.New, refreshKey())
 	mac.Write([]byte(tok[:i]))
 	if !hmac.Equal([]byte(b64u(mac.Sum(nil))), []byte(tok[i+1:])) {
-		return 0, false
+		return 0, "", false
 	}
-	pid, err := strconv.ParseUint(strings.TrimPrefix(tok[:i], "openpak-npln-refresh."), 10, 64)
-	return pid, err == nil && pid != 0
+	id, app, _ := strings.Cut(strings.TrimPrefix(tok[:i], "openpak-npln-refresh."), ".")
+	pid, err := strconv.ParseUint(id, 10, 64)
+	return pid, app, err == nil && pid != 0
 }
 
 // bearer reads the PID and NPLN user id back from the bearer access token (signature and
 // expiry verified with our key). A gamesync session token has no npln claim and does not pass.
 func bearer(ctx context.Context) (pid uint64, uid string, ok bool) {
+	pid, uid, _, ok = bearerIdentity(ctx)
+	return
+}
+
+func bearerIdentity(ctx context.Context) (pid uint64, uid, app string, ok bool) {
 	a := strings.TrimSpace(mdGet(ctx, "authorization"))
 	a = strings.TrimPrefix(strings.TrimPrefix(a, "Bearer "), "bearer ")
 	payload, ok := verifyJWT(a)
 	if !ok {
-		return 0, "", false
+		return 0, "", "", false
 	}
 	var c struct {
 		Sub  string `json:"sub"`
 		Npln struct {
+			AppID string `json:"app_id"`
 			ExtID string `json:"ext_id"`
 		} `json:"npln"`
 	}
 	if json.Unmarshal(payload, &c) != nil {
-		return 0, "", false
+		return 0, "", "", false
 	}
 	pid, err := strconv.ParseUint(c.Npln.ExtID, 16, 64)
 	if err != nil || pid == 0 {
-		return 0, "", false
+		return 0, "", "", false
 	}
-	return pid, c.Sub, true
+	return pid, c.Sub, c.Npln.AppID, true
 }
 
 func callerPID(ctx context.Context) (uint64, bool) {

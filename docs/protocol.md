@@ -36,6 +36,7 @@ has. A title wires it with `bans.Default.Unary` / `bans.Default.Stream` in its s
 
 ## Title IDs
 
-Pokémon Scarlet and Violet: the module serves Scarlet's Title ID `0100A3D008C5C000`. Violet's ID
-(`01008F6008C5E000`) appears only in a comment in `titles/pokemon-scarlet-violet/title.go`, so
-the title entry is not a Violet service.
+Pokémon Scarlet (`0100A3D008C5C000`) and Violet (`01008F6008C5E000`) share a tenant.
+The server checks the edition in the NSA ID token against these two IDs and keeps the
+selected `npln.app_id` across token issuance, connection retries and refreshes.
+Existing refresh tokens without an edition keep the primary Scarlet ID.

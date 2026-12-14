@@ -56,7 +56,7 @@ func TestIdentityRoundTrip(t *testing.T) {
 	if pid, ok := callerPID(ctx); !ok || pid != 1800000005 {
 		t.Fatalf("bearer did not resolve: pid=%d ok=%v", pid, ok)
 	}
-	if pid, ok := pidFromRefresh(tok.RefreshToken); !ok || pid != 1800000005 {
+	if pid, _, ok := refreshIdentity(tok.RefreshToken); !ok || pid != 1800000005 {
 		t.Fatalf("refresh did not resolve: pid=%d ok=%v", pid, ok)
 	}
 }

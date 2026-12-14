@@ -165,6 +165,9 @@ func (c *connTracer) HandleConn(_ context.Context, s stats.ConnStats) {
 
 // Options are the per-title differences a title on this service set may ask for.
 type Options struct {
+	// AlternateAppID allows a second edition on the same tenant.
+	AlternateAppID string
+
 	// LatencyServers supplies fresh resource names and regions for a title's latency list.
 	// The session service fills in the configured OpenPak UDP endpoint. Nil uses one candidate.
 	LatencyServers func(tenant string) []*mmpb.LatencyMeasurementServer
@@ -224,7 +227,7 @@ func NewServer(creds credentials.TransportCredentials, tenant, appID string, tit
 		opts = append(opts, grpc.Creds(creds))
 	}
 	s := grpc.NewServer(opts...)
-	authpb.RegisterAuthServer(s, &authServer{appID: appID, tenant: Tenant})
+	authpb.RegisterAuthServer(s, &authServer{appID: appID, alternate: titleOptions.AlternateAppID, tenant: Tenant})
 	friendspb.RegisterFriendsServer(s, &friendsServer{})
 	friendspb.RegisterPresenceServiceServer(s, &presenceServer{})
 	mm := newSessionServer()

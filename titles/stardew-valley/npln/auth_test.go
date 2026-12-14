@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,6 +112,8 @@ func TestCreateUserForSharedTitles(t *testing.T) {
 	adapterURL = adapter.URL
 	defer func() { adapterURL, Tenant, titleOptions = oldURL, oldTenant, oldOptions }()
 	for _, game := range []struct{ name, tenant, app string }{
+		{"scarlet", "tenants/t-50e39f8f-lp1", "0100a3d008c5c000"},
+		{"violet", "tenants/t-50e39f8f-lp1", "01008F6008C5E000"},
 		{"jamboree", "tenants/t-adf89f68-lp1", "0100965017338000"},
 		{"arceus", "tenants/t-e047112f-lp1", "01001f5010dfa000"},
 		{"rise", "tenants/t-e1c218b5-lp1", "0100b04011742000"},
@@ -120,7 +123,12 @@ func TestCreateUserForSharedTitles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			srv := NewServer(nil, game.tenant, game.app, Options{UGC: game.name == "jamboree"})
+			primary, opts := game.app, Options{UGC: game.name == "jamboree"}
+			if game.name == "scarlet" || game.name == "violet" {
+				primary = "0100a3d008c5c000"
+				opts.AlternateAppID = "01008f6008c5e000"
+			}
+			srv := NewServer(nil, game.tenant, primary, opts)
 			go srv.Serve(lis)
 			defer srv.Stop()
 			conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -148,6 +156,43 @@ func TestCreateUserForSharedTitles(t *testing.T) {
 			issued, err := c.IssueToken(ctx, &authpb.IssueTokenRequest{User: want, ExternalIdToken: ext})
 			if err != nil || issued.GetToken().GetUser() != want || issued.GetToken().GetAccessToken() == "" {
 				t.Fatalf("issue after create: %v", err)
+			}
+			if opts.AlternateAppID != "" {
+				check := func(tok *authpb.Token, err error) {
+					t.Helper()
+					if err != nil {
+						t.Fatal(err)
+					}
+					ctx := metadata.NewIncomingContext(ctx, metadata.Pairs("authorization", "Bearer "+tok.GetAccessToken()))
+					_, _, app, ok := bearerIdentity(ctx)
+					if !ok || app != strings.ToLower(game.app) {
+						t.Fatalf("issued app %q, want %s", app, game.app)
+					}
+				}
+				check(issued.GetToken(), nil)
+				retry, err := c.IssueToken(ctx, &authpb.IssueTokenRequest{User: want})
+				check(retry.GetToken(), err)
+				refresh := &authpb.RefreshTokenRequest{RefreshToken: issued.GetToken().GetRefreshToken()}
+				refreshed, err := c.RefreshToken(ctx, refresh)
+				check(refreshed.GetToken(), err)
+				signed := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+issued.GetToken().GetAccessToken())
+				refreshed, err = c.RefreshToken(signed, &authpb.RefreshTokenRequest{})
+				check(refreshed.GetToken(), err)
+				wrong := metadata.AppendToOutgoingContext(ctx, "npln-tenant-id", "wrong")
+				if _, err = c.RefreshToken(wrong, refresh); status.Code(err) != codes.PermissionDenied {
+					t.Fatalf("cross-tenant refresh: %v", err)
+				}
+				if _, err = c.IssueToken(ctx, &authpb.IssueTokenRequest{User: want, ExternalIdToken: token(AppID, "fixture")}); status.Code(err) != codes.PermissionDenied {
+					t.Fatalf("wrong title: %v", err)
+				}
+				pre, err := c.IssuePrearrangedUserToken(ctx, &authpb.IssuePrearrangedUserTokenRequest{Tenant: game.tenant, ExternalIdToken: ext})
+				check(pre.GetToken(), err)
+				anon, err := c.IssueAnonymousUserToken(ctx, &authpb.IssueAnonymousUserTokenRequest{Tenant: game.tenant, ExternalIdToken: ext})
+				check(anon.GetToken(), err)
+				refresh.RefreshToken += "x"
+				if _, err = c.RefreshToken(ctx, refresh); status.Code(err) != codes.Unauthenticated {
+					t.Fatalf("tampered refresh: %v", err)
+				}
 			}
 			if game.name == "jamboree" {
 				store := ugcpb.NewUgcstoreClient(conn)

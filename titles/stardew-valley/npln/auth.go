@@ -16,13 +16,32 @@ import (
 	"github.com/openpak/npln/redact"
 )
 
-// authServer issues tokens for one title: appID goes into every access token's npln.app_id,
-// which the client compares with its own title before it creates a session (Dinkum refused
-// to host, 2321-5760, with no call made, while the tokens named Stardew).
 type authServer struct {
 	authpb.UnimplementedAuthServer
-	appID  string
-	tenant string
+	appID, alternate string
+	tenant           string
+}
+
+// edition only selects a configured ID. Identity and version checks still run separately.
+func (s *authServer) edition(ai string) (string, error) {
+	if ai == "" || strings.EqualFold(ai, s.appID) {
+		return s.appID, nil
+	}
+	if s.alternate != "" && strings.EqualFold(ai, s.alternate) {
+		return s.alternate, nil
+	}
+	return "", status.Error(codes.PermissionDenied, "wrong title")
+}
+
+func (s *authServer) tokenEdition(ctx context.Context, ext *authpb.ExternalIdToken, tenant string) (string, error) {
+	if s.alternate == "" {
+		return s.appID, nil
+	}
+	if tenantFromCtx(ctx) != s.tenant || (tenant != "" && tenant != s.tenant) {
+		return "", status.Error(codes.PermissionDenied, "wrong tenant")
+	}
+	ai, _ := appClaims(ext.GetNsaIdToken())
+	return s.edition(ai)
 }
 
 // CreateUser projects an already linked OpenPak identity into this game's
@@ -36,68 +55,96 @@ func (s *authServer) CreateUser(ctx context.Context, req *authpb.CreateUserReque
 		return nil, status.Error(codes.PermissionDenied, "wrong tenant")
 	}
 	ext := req.GetExternalIdToken()
-	if ai, _ := appClaims(ext.GetNsaIdToken()); ai != "" && !strings.EqualFold(ai, s.appID) {
-		return nil, status.Error(codes.PermissionDenied, "wrong title")
+	ai, _ := appClaims(ext.GetNsaIdToken())
+	app, err := s.edition(ai)
+	if err != nil {
+		return nil, err
 	}
 	pid, path, err := gatedIdentity(ext, s.tenant)
 	if err != nil {
 		return nil, err
 	}
-	proven(ctx, pid, path)
+	proven(ctx, pid, path, app)
 	return &authpb.User{Name: path}, nil
 }
 
 // IssuePrearrangedUserToken is Stardew's first RPC (confirmed 2026-09-01), sent on two connections.
 func (s *authServer) IssuePrearrangedUserToken(ctx context.Context, req *authpb.IssuePrearrangedUserTokenRequest) (*authpb.IssuePrearrangedUserTokenResponse, error) {
+	app, err := s.tokenEdition(ctx, req.GetExternalIdToken(), req.GetTenant())
+	if err != nil {
+		return nil, err
+	}
 	pid, userPath, err := gatedIdentity(req.GetExternalIdToken(), req.GetTenant())
 	if err != nil {
 		return nil, err
 	}
-	proven(ctx, pid, userPath)
+	proven(ctx, pid, userPath, app)
 	log.Printf("[Auth] IssuePrearrangedUserToken pid=%s user=%s", redact.Tag(pid), redact.Seg(userPath))
 	return &authpb.IssuePrearrangedUserTokenResponse{
 		User:  &authpb.User{Name: userPath, ShortId: int64(req.GetUserIndex())},
-		Token: newToken(pid, userPath, req.GetTenant(), s.appID),
+		Token: newToken(pid, userPath, req.GetTenant(), app),
 	}, nil
 }
 
 func (s *authServer) IssueToken(ctx context.Context, req *authpb.IssueTokenRequest) (*authpb.IssueTokenResponse, error) {
+	app, err := s.tokenEdition(ctx, req.GetExternalIdToken(), tenantFromCtx(ctx))
+	if err != nil {
+		return nil, err
+	}
 	pid, userPath, err := gatedIdentity(req.GetExternalIdToken(), tenantFromCtx(ctx))
 	if err != nil {
 		p, ok := ctx.Value(connProofKey{}).(*connProof)
-		if bans.IsRefused(err) || isOutdated(err) || !ok || req.GetUser() == "" || p.user() != req.GetUser() {
+		if bans.IsRefused(err) || isOutdated(err) || !ok || req.GetUser() == "" {
 			return nil, err
 		}
-		if errors.Is(bans.Default.Check(p.pid), bans.ErrBanned) {
+		pid, userPath, app = p.identity()
+		if userPath != req.GetUser() {
+			return nil, err
+		}
+		app, err = s.edition(app)
+		if err != nil {
+			return nil, err
+		}
+		if errors.Is(bans.Default.Check(pid), bans.ErrBanned) {
 			return nil, bans.Refused()
 		}
 		// Dinkum re-issues when it hosts, with a 32-byte non-JWT in place of the id token
 		// (2026-09-18), on the connection that proved this same user moments before. Nobody else
 		// can be on that connection, so the earlier proof stands; any other user still fails.
-		pid, userPath = p.pid, p.path
 		log.Printf("[Auth] IssueToken: token not provable, user already proven on this connection -> re-issued")
 	}
-	proven(ctx, pid, userPath)
+	proven(ctx, pid, userPath, app)
 	log.Printf("[Auth] IssueToken pid=%s user=%s", redact.Tag(pid), redact.Seg(userPath))
-	return &authpb.IssueTokenResponse{Token: newToken(pid, userPath, tenantFromCtx(ctx), s.appID)}, nil
+	return &authpb.IssueTokenResponse{Token: newToken(pid, userPath, tenantFromCtx(ctx), app)}, nil
 }
 
 func (s *authServer) IssueAnonymousUserToken(ctx context.Context, req *authpb.IssueAnonymousUserTokenRequest) (*authpb.IssueAnonymousUserTokenResponse, error) {
+	app, err := s.tokenEdition(ctx, req.GetExternalIdToken(), req.GetTenant())
+	if err != nil {
+		return nil, err
+	}
 	pid, userPath, err := gatedIdentity(req.GetExternalIdToken(), req.GetTenant())
 	if err != nil {
 		return nil, err
 	}
-	return &authpb.IssueAnonymousUserTokenResponse{Token: newToken(pid, userPath, req.GetTenant(), s.appID)}, nil
+	return &authpb.IssueAnonymousUserTokenResponse{Token: newToken(pid, userPath, req.GetTenant(), app)}, nil
 }
 
 // RefreshToken re-issues for an identity ALREADY proven (bearer or signed refresh token); never anonymous.
 func (s *authServer) RefreshToken(ctx context.Context, req *authpb.RefreshTokenRequest) (*authpb.RefreshTokenResponse, error) {
-	pid, ok := callerPID(ctx)
+	if s.alternate != "" && tenantFromCtx(ctx) != s.tenant {
+		return nil, status.Error(codes.PermissionDenied, "wrong tenant")
+	}
+	pid, _, ai, ok := bearerIdentity(ctx)
 	if !ok {
-		pid, ok = pidFromRefresh(req.GetRefreshToken())
+		pid, ai, ok = refreshIdentity(req.GetRefreshToken())
 	}
 	if !ok {
 		return nil, status.Error(codes.Unauthenticated, "refresh token without a proven identity")
+	}
+	app, err := s.edition(ai)
+	if err != nil {
+		return nil, err
 	}
 	// A token issue: a banned account gets none, and an unanswerable check refuses too.
 	if err := bans.Default.Check(pid); errors.Is(err, bans.ErrBanned) {
@@ -111,7 +158,7 @@ func (s *authServer) RefreshToken(ctx context.Context, req *authpb.RefreshTokenR
 		return nil, err
 	}
 	log.Printf("[Auth] RefreshToken pid=%s", redact.Tag(pid))
-	return &authpb.RefreshTokenResponse{Token: newToken(pid, userPath, tenantFromCtx(ctx), s.appID)}, nil
+	return &authpb.RefreshTokenResponse{Token: newToken(pid, userPath, tenantFromCtx(ctx), app)}, nil
 }
 
 // ValidateToken: the bearer's signature is checked by callerPID on every call; the account gate
@@ -122,23 +169,23 @@ func (s *authServer) ValidateToken(ctx context.Context, _ *emptypb.Empty) (*empt
 
 // connProof is what one connection has proven: the last identity an id token established on it.
 type connProof struct {
-	mu   sync.Mutex
-	pid  uint64
-	path string
+	mu        sync.Mutex
+	pid       uint64
+	path, app string
 }
 
 type connProofKey struct{}
 
-func (p *connProof) user() string {
+func (p *connProof) identity() (uint64, string, string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.path
+	return p.pid, p.path, p.app
 }
 
-func proven(ctx context.Context, pid uint64, userPath string) {
+func proven(ctx context.Context, pid uint64, userPath, app string) {
 	if p, ok := ctx.Value(connProofKey{}).(*connProof); ok {
 		p.mu.Lock()
-		p.pid, p.path = pid, userPath
+		p.pid, p.path, p.app = pid, userPath, app
 		p.mu.Unlock()
 	}
 }
@@ -147,7 +194,7 @@ func proven(ctx context.Context, pid uint64, userPath string) {
 // A console that reconnects after a server restart keeps using its token and never logs in
 // again, then re-issues when it hosts (2026-09-18).
 func provenByBearer(ctx context.Context) {
-	if pid, uid, ok := bearer(ctx); ok && uid != "" {
-		proven(ctx, pid, tenantFromCtx(ctx)+"/users/"+uid)
+	if pid, uid, app, ok := bearerIdentity(ctx); ok && uid != "" {
+		proven(ctx, pid, tenantFromCtx(ctx)+"/users/"+uid, app)
 	}
 }

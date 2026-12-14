@@ -27,7 +27,7 @@ module under `titles/` and one line to `titles/titles.go`.
 | [Monster Hunter Rise](https://openpak.org/titles) | `0100B04011742000` | `titles/monster-hunter-rise` |
 | [PlateUp!](https://openpak.org/titles#t-72373) | `01003F901A83E000` | `titles/plateup` |
 | [Pokémon Legends: Arceus](https://openpak.org/titles) | `01001F5010DFA000` | `titles/pokemon-legends-arceus` |
-| [Pokémon Scarlet and Violet](https://openpak.org/titles) | `0100A3D008C5C000` | `titles/pokemon-scarlet-violet` |
+| [Pokémon Scarlet and Violet](https://openpak.org/titles) | `0100A3D008C5C000`, `01008F6008C5E000` | `titles/pokemon-scarlet-violet` |
 | [Splatoon 3](https://openpak.org/titles#t-3) | `0100C2500FC20000` | `titles/splatoon-3` |
 | [Stardew Valley](https://openpak.org/titles#t-2) | `0100E65002BB8000` | `titles/stardew-valley` |
 | [Super Mario Bros. Wonder](https://openpak.org/titles#t-8691) | `010015100B514000` | `titles/super-mario-bros-wonder` |
