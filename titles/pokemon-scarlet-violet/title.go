@@ -12,6 +12,8 @@ const TitleID = "0100A3D008C5C000"
 // Title is this game's entry in the shared NPLN host: tenant port 21102, session 22260
 // (ports.md).
 var Title = stardewset.Title("pokemon-scarlet-violet", TitleID, ":21102", ":21103", ":22260", "tenants/t-50e39f8f-lp1", npln.Options{
-	AlternateAppID: "01008f6008c5e000",
-	UGC:            true, // Violet reads a player document immediately after IssueToken.
+	AlternateAppID:   "01008f6008c5e000",
+	Matchmaker:       true, // Link Battle starts with CreateMatchmakingTicket.
+	ConfigProperties: true, // Report the requested matchmaking config in GameSync.
+	UGC:              true, // Violet reads a player document immediately after IssueToken.
 })

@@ -41,3 +41,8 @@ Pokémon Scarlet (`0100A3D008C5C000`) and Violet (`01008F6008C5E000`) share a te
 The server checks the edition in the NSA ID token against these two IDs and keeps the
 selected `npln.app_id` across token issuance, connection retries and refreshes.
 Existing refresh tokens without an edition keep the primary Scarlet ID.
+
+Link Battle starts with `Matchmaker/CreateMatchmakingTicket`. Both editions
+register the shared ticket service and use the session’s matchmaking config
+in GameSync. A successful ticket request only verifies the start of the search.
+Completing a battle and joining a Tera Raid still need separate hardware tests.
