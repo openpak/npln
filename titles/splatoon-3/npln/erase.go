@@ -77,18 +77,46 @@ func (s *festStore) eraseUsers(set map[string]bool) (int, error) {
 	defer s.mu.Unlock()
 	s.init()
 	n := 0
-	for _, m := range s.ent {
+	for fid, m := range s.ent {
 		for u := range set {
 			if _, ok := m[u]; ok {
 				delete(m, u)
 				n++
 			}
+			_ = fid
 		}
 	}
-	if n == 0 {
+	talliesChanged := false
+	for fid, t := range s.tallies {
+		if t == nil {
+			continue
+		}
+		for u := range set {
+			if t.PlayerMatches[u] > 0 || t.PlayerTeam[u] != "" || t.PlayerBaas[u] != "" {
+				if _, hadEnt := s.ent[fid][u]; !hadEnt {
+					n++
+				}
+				delete(t.PlayerMatches, u)
+				delete(t.PlayerTeam, u)
+				delete(t.PlayerBaas, u)
+				talliesChanged = true
+			}
+		}
+	}
+	if n == 0 && !talliesChanged {
 		return 0, nil
 	}
-	return n, s.saveLocked()
+	if n > 0 {
+		if err := s.saveLocked(); err != nil {
+			return 0, err
+		}
+	}
+	if talliesChanged {
+		if err := s.saveTalliesLocked(); err != nil {
+			return n, err
+		}
+	}
+	return n, nil
 }
 
 func (u *ugcStore) eraseUsers(set map[string]bool) int {

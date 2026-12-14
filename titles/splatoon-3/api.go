@@ -40,6 +40,7 @@ func routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /internal/v1/fests/validate", festAdminAuth(validateFest))
 	mux.HandleFunc("PUT /internal/v1/fests", festAdminAuth(upsertFest))
 	mux.HandleFunc("DELETE /internal/v1/fests/{id}", festAdminAuth(deleteFest))
+	mux.HandleFunc("GET /internal/v1/fests/{id}/participants", festAdminAuth(festParticipants))
 }
 
 var ruleNames = map[int32]string{0: "turf_war", 1: "splat_zones", 2: "tower_control", 3: "rainmaker", 4: "clam_blitz"}

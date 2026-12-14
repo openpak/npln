@@ -73,6 +73,7 @@ func RememberPlayer(baas, country string) {
 		return
 	}
 	uid := userID(baas)
+	rememberPlayerBaas(uid, baas)
 	p := player{baas: baas, country: strings.ToUpper(strings.TrimSpace(country))}
 	if old, ok := playerByUID.Load(uid); ok {
 		p.tester = old.(player).tester // keep what the core said until it answers again

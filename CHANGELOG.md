@@ -11,6 +11,12 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.17.0 — 2026-12-14
+- **Splatoon 3 Splatfest results, decryption keys, Rewards & participant export** (`titles/stardew-valley/npln/`, `titles/splatoon-3/`):
+  - Added asynchronous `Options.OnRefereeVerdict` callback + `BaasOf(uid)` on the shared session/referee layer and wired Splatoon 3 finished match verdicts (`status == 1`) into persistent `festtallies` (`npln.blobs` / `festtallies.json`, deduplicated by `request_id`).
+  - Emit namespaced `splatfests_joined` (`s3:<id>`) and `splatfest_matches.s3` to OpenPak Rewards; erase per-player tally metadata on account erasure.
+  - Served `GetFestResult` (`Yobisai`/`HonsaiMidterm`/`HonsaiFinal`/`Overall`) and phase-gated `GetFestDecryptionKey` when `keys` are configured; extended `GET /api/v1/fests.json` with match/win counts & leader, and added `GET /internal/v1/fests/{id}/participants` (`NPLN_FEST_ADMIN_KEY`).
+
 ## v0.16.0 — 2026-12-14
 - **Splatoon 3 Splatfest persistence & admin API** (openpak/prds#268): persist fest definitions in Postgres (`npln.blobs`, kind `fests`, key `all`, importing any existing `fests.json` once) and expose `POST /internal/v1/fests/validate`, `PUT /internal/v1/fests`, and `DELETE /internal/v1/fests/{id}` on the internal health listener gated by `NPLN_FEST_ADMIN_KEY` (`X-Internal-Key`, `404` when unset) for Pakka orchestration.
 

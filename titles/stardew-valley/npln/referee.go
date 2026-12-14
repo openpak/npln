@@ -26,6 +26,8 @@ import (
 	"sort"
 	"strings"
 
+	"google.golang.org/protobuf/proto"
+
 	commonpb "github.com/openpak/npln/proto/common"
 	"github.com/openpak/npln/redact"
 )
@@ -166,6 +168,12 @@ func (g *gamesyncServer) publishVerdict(gsid, name string, written *commonpb.Map
 	g.store[gsid+"|"+resultName] = v
 	g.deliver(gsid, resultName, "UPDATED", v)
 	log.Printf("[GS] referee verdict room=%s %s status=%d fields=%d", redact.Tag(gsid), nameShape(resultName), v.GetFields()["status"].GetIntegerValue(), len(v.GetFields()))
+	if cb := titleOptions.OnRefereeVerdict; cb != nil && v.GetFields()["status"].GetIntegerValue() == 1 {
+		reqID := v.GetFields()["request_id"].GetStringValue()
+		if clone, ok := proto.Clone(v).(*commonpb.MapValue); ok {
+			go cb(gsid, reqID, clone)
+		}
+	}
 }
 
 // nameShape is a document or collection name for the log with every id-like segment (one holding

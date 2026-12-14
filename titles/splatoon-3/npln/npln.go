@@ -46,6 +46,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	authpb "github.com/openpak/npln/proto/auth/v1"
+	commonpb "github.com/openpak/npln/proto/common"
 	friendspb "github.com/openpak/npln/proto/friends/v1"
 	mtpb "github.com/openpak/npln/proto/maintenance/v1"
 	toyohrpb "github.com/openpak/npln/proto/toyohr/v1"
@@ -497,6 +498,10 @@ func (c *connTracer) HandleConn(_ context.Context, s stats.ConnStats) {
 	}
 }
 
+// s3Rewards is initialized with the server's rewards emitter so CreateFestEntry and
+// finished referee verdicts can report Splatfest join and match events.
+var s3Rewards *emit.Client
+
 // NewServer wires the services we can answer. creds==nil gives plaintext h2c (behind a
 // TLS-terminating edge). rot==nil leaves the schedule service unregistered — the rest of the
 // server still works, and the game will report that stage information is unavailable.
@@ -525,10 +530,14 @@ func NewServer(creds credentials.TransportCredentials, rot *atomic.Pointer[rotat
 	// every Pia-over-NPLN title OpenPak hosts plays on (Stardew, Dinkum, Terraria). This package's
 	// own copy never hosted a session. Nintendo's backend adds _BaseConfigName/_AliasSuffix to a
 	// Splatoon 3 room (docs/provenance.md), hence ConfigProperties; Referee publishes the match verdicts.
+	s3Rewards = emit.FromEnv("npln-splatoon-3")
 	stardew.RegisterSessions(s, Tenant, stardew.Options{
 		ConfigProperties: true, Matchmaker: true, Referee: true, LatencyServers: latencyServers,
 		// An online session (3 minutes together in a room or pool) is a Turf Session for rewards.
-		Rewards: emit.FromEnv("npln-splatoon-3"), RewardsMetric: "turf_sessions.s3",
+		Rewards: s3Rewards, RewardsMetric: "turf_sessions.s3",
+		OnRefereeVerdict: func(_ string, reqID string, v *commonpb.MapValue) {
+			Fests.RecordMatch(v.GetFields()["fest_id"].GetStringValue(), reqID, v, s3Rewards, stardew.BaasOf)
+		},
 	})
 	// The toyohr services the game calls on its way to the lobby, and the maintenance feed.
 	s.RegisterService(withRawUnary(toyohrpb.CloudSave_ServiceDesc, map[string]rawHandler{"GetSaveRecord": getSaveRecord}), &cloudSave{})

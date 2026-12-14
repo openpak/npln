@@ -3,6 +3,7 @@ package npln
 import (
 	"context"
 	"testing"
+	"time"
 
 	commonpb "github.com/openpak/npln/proto/common"
 )
@@ -11,7 +12,18 @@ import (
 // request's match context; the end report (a sub-document) gets status 1 on the same document,
 // keeping the start's context and adding the report's results. Unknown fields are not echoed.
 func TestRefereeVerdict(t *testing.T) {
-	titleOptions = Options{Referee: true}
+	type verdictEvt struct {
+		gsid  string
+		reqID string
+		st    int64
+	}
+	ch := make(chan verdictEvt, 4)
+	titleOptions = Options{
+		Referee: true,
+		OnRefereeVerdict: func(gsid, requestID string, verdict *commonpb.MapValue) {
+			ch <- verdictEvt{gsid: gsid, reqID: requestID, st: verdict.GetFields()["status"].GetIntegerValue()}
+		},
+	}
 	defer func() { titleOptions = Options{} }()
 	g := newGamesync(newSessionServer())
 	g.sess["uss1"] = &gsSession{uid: "u-a", gsid: "room", rank: 1}
@@ -55,6 +67,19 @@ func TestRefereeVerdict(t *testing.T) {
 	g.mu.Unlock()
 	if f := g.fields("p/docs/@@RefereeResult/1791000000_0e3c1b2a-aaaa-bbbb-cccc-0123456789ab", "uss1"); f.GetFields()["request_id"] == nil {
 		t.Fatalf("re-push lost the verdict: %v", f)
+	}
+	select {
+	case got := <-ch:
+		if got.gsid != "room" || got.reqID != "123_room" || got.st != 1 {
+			t.Fatalf("unexpected callback verdict: %+v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("OnRefereeVerdict not invoked for status 1")
+	}
+	select {
+	case extra := <-ch:
+		t.Fatalf("unexpected extra callback verdict: %+v", extra)
+	default:
 	}
 }
 

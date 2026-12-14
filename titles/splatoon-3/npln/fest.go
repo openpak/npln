@@ -16,15 +16,17 @@ package npln
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"time"
 
+	emit "github.com/openpak/rewards-emit"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 
 	toyohrpb "github.com/openpak/npln/proto/toyohr/v1"
+	stardew "github.com/openpak/npln/titles/stardew-valley/npln"
 )
 
 type fest struct {
@@ -57,10 +59,26 @@ func (f *fest) CreateFestEntry(ctx context.Context, req *toyohrpb.CreateFestEntr
 		log.Printf("[Fest] CreateFestEntry fest=%s unknown team %q -> INVALID_ARGUMENT", id, short(in.GetFestTeam()))
 		return nil, status.Error(codes.InvalidArgument, "unknown team")
 	}
-	e, err := Fests.enter(id, uid, in.GetFestTeam(), in.GetFestRegion())
+	baas := stardew.BaasOf(uid)
+	if baas == "" {
+		if pid, _ := banSubject(ctx); pid != 0 {
+			if acc, aerr := lookupAccount(pid); aerr == nil && acc != nil {
+				baas = acc.BaasUserID
+			}
+		}
+	}
+	e, err := Fests.enterWithBaas(id, uid, baas, in.GetFestTeam(), in.GetFestRegion())
 	if err != nil {
 		log.Printf("[Fest] CreateFestEntry store: %v", err)
 		return nil, status.Error(codes.Internal, "entry not stored")
+	}
+	if s3Rewards != nil && baas != "" {
+		s3Rewards.Event(emit.Event{
+			ID:     fmt.Sprintf("s3:fest:%s:%s:joined", id, baas),
+			Metric: "splatfests_joined",
+			Player: &emit.Identity{Namespace: "switch", Subject: baas},
+			Keys:   []string{"s3:" + id},
+		})
 	}
 	log.Printf("[Fest] CreateFestEntry fest=%s team=%s (entry kept)", id, short(e.Team))
 	return entryMsg(tenantFromCtx(ctx), id, uid, e), nil
@@ -85,28 +103,44 @@ func getFestEntry(_ any, ss grpc.ServerStream) error {
 	return notFound("FestEntry", req.GetName())
 }
 
-// absent serves a Get on a resource OpenPak never has: NOT_FOUND after the headers, Nintendo
-// shaped. newReq makes the request message the method takes.
-func absent[T interface {
-	proto.Message
-	GetName() string
-}](kind string, newReq func() T) rawHandler {
-	return func(_ any, ss grpc.ServerStream) error {
-		req := newReq()
-		if err := ss.RecvMsg(req); err != nil {
-			return err
-		}
-		if err := sendEmptyHeaders(ss); err != nil {
-			return err
-		}
-		return notFound(kind, req.GetName())
+func getFestResult(_ any, ss grpc.ServerStream) error {
+	req := &toyohrpb.GetFestResultRequest{}
+	if err := ss.RecvMsg(req); err != nil {
+		return err
 	}
+	fid := festOfEntryName(req.GetName())
+	if fid != "" {
+		if res, ok := Fests.BuildFestResult(req.GetName(), fid, time.Now().UTC()); ok {
+			return ss.SendMsg(res)
+		}
+	}
+	if err := sendEmptyHeaders(ss); err != nil {
+		return err
+	}
+	return notFound("FestResult", req.GetName())
+}
+
+func getFestDecryptionKey(_ any, ss grpc.ServerStream) error {
+	req := &toyohrpb.GetFestDecryptionKeyRequest{}
+	if err := ss.RecvMsg(req); err != nil {
+		return err
+	}
+	fid := festOfEntryName(req.GetName())
+	if fid != "" {
+		if key, ok := Fests.BuildDecryptionKey(req.GetName(), fid, time.Now().UTC()); ok {
+			return ss.SendMsg(key)
+		}
+	}
+	if err := sendEmptyHeaders(ss); err != nil {
+		return err
+	}
+	return notFound("FestDecryptionKey", req.GetName())
 }
 
 func festRawHandlers() map[string]rawHandler {
 	return map[string]rawHandler{
 		"GetFestEntry":         getFestEntry,
-		"GetFestResult":        absent("FestResult", func() *toyohrpb.GetFestResultRequest { return &toyohrpb.GetFestResultRequest{} }),
-		"GetFestDecryptionKey": absent("FestDecryptionKey", func() *toyohrpb.GetFestDecryptionKeyRequest { return &toyohrpb.GetFestDecryptionKeyRequest{} }),
+		"GetFestResult":        getFestResult,
+		"GetFestDecryptionKey": getFestDecryptionKey,
 	}
 }

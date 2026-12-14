@@ -49,6 +49,26 @@ func notePlayerPID(uid string, pid uint64) {
 	}
 }
 
+func rememberPlayerBaas(uid, baas string) {
+	if uid == "" || baas == "" {
+		return
+	}
+	players.Lock()
+	players.baas[uid] = baas
+	players.Unlock()
+}
+
+// BaasOf resolves a user id to its BAAS user id, "" when unknown.
+func BaasOf(uid string) string {
+	if b := baasOf(uid); b != "" {
+		return b
+	}
+	if v, ok := playerByUID.Load(uid); ok {
+		return v.(player).baas
+	}
+	return ""
+}
+
 // baasOf resolves a user id to its BAAS user id, "" when unknown.
 func baasOf(uid string) string {
 	players.Lock()

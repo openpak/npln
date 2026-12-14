@@ -56,6 +56,16 @@ const (
 // ErrBadFest marks invalid operator-supplied Splatfest definitions.
 var ErrBadFest = errors.New("invalid splatfest definition")
 
+// FestKeys carries optional operator-supplied BCAT pack decryption keys for one Splatfest.
+type FestKeys struct {
+	NoticeKey            string `json:"notice_key,omitempty"`
+	StartKey             string `json:"start_key,omitempty"`
+	ResultWinningTeamKey string `json:"result_winning_team_key,omitempty"`
+	TeamAlphaKey         string `json:"team_alpha_key,omitempty"`
+	TeamBravoKey         string `json:"team_bravo_key,omitempty"`
+	TeamCharlieKey       string `json:"team_charlie_key,omitempty"`
+}
+
 // FestDef defines one Splatoon 3 Splatfest.
 type FestDef struct {
 	ID               string    `json:"id"`
@@ -63,6 +73,7 @@ type FestDef struct {
 	GameData         string    `json:"game_data"`
 	GameDataRevision string    `json:"game_data_revision"`
 	Teams            []string  `json:"teams"`
+	Keys             *FestKeys `json:"keys,omitempty"`
 	Open             time.Time `json:"open"`
 	Start            time.Time `json:"start"`
 	Mid              time.Time `json:"mid"`
@@ -134,6 +145,14 @@ func (d *FestDef) ValidateAdmin() error {
 		}
 	}
 	d.Regions = regs
+	if d.Keys != nil {
+		d.Keys.NoticeKey = strings.TrimSpace(d.Keys.NoticeKey)
+		d.Keys.StartKey = strings.TrimSpace(d.Keys.StartKey)
+		d.Keys.ResultWinningTeamKey = strings.TrimSpace(d.Keys.ResultWinningTeamKey)
+		d.Keys.TeamAlphaKey = strings.TrimSpace(d.Keys.TeamAlphaKey)
+		d.Keys.TeamBravoKey = strings.TrimSpace(d.Keys.TeamBravoKey)
+		d.Keys.TeamCharlieKey = strings.TrimSpace(d.Keys.TeamCharlieKey)
+	}
 	return nil
 }
 
@@ -196,22 +215,25 @@ func (d *FestDef) schedule(tenant, target string) *toyohrpb.FestSchedule {
 }
 
 type festEntryRec struct {
-	Team    string    `json:"team"`
-	Region  string    `json:"region"`
-	Created time.Time `json:"created"`
+	Team       string    `json:"team"`
+	Region     string    `json:"region"`
+	BaasUserID string    `json:"baas_user_id,omitempty"`
+	Created    time.Time `json:"created"`
 }
 
-// festStore holds the definitions (reloaded on file change or backed by Postgres) and the entries.
+// festStore holds the definitions (reloaded on file change or backed by Postgres), entries, and tallies.
 type festStore struct {
-	mu       sync.Mutex
-	path     string
-	entries  string
-	mtime    time.Time
-	defs     []FestDef
-	ent      map[string]map[string]festEntryRec // fest id -> user id -> entry
-	loaded   bool
-	dbBacked bool
-	store    *blob.Store // optional override for tests; nil uses blob.Default()
+	mu        sync.Mutex
+	path      string
+	entries   string
+	tallyFile string
+	mtime     time.Time
+	defs      []FestDef
+	ent       map[string]map[string]festEntryRec // fest id -> user id -> entry
+	tallies   map[string]*festTallyRec           // fest id -> tally
+	loaded    bool
+	dbBacked  bool
+	store     *blob.Store // optional override for tests; nil uses blob.Default()
 }
 
 // Fests is the process-wide store; the HTTP view and admin API read/write it too.
@@ -226,6 +248,7 @@ func (s *festStore) Reset() {
 	s.mtime = time.Time{}
 	s.defs = nil
 	s.ent = nil
+	s.tallies = nil
 }
 
 func (s *festStore) blob() *blob.Store {
@@ -262,14 +285,24 @@ func (s *festStore) init() {
 	rot := envOr("NPLN_ROTATION", "rotation.json")
 	s.path = envOr("NPLN_FEST_FILE", filepath.Join(filepath.Dir(rot), "fests.json"))
 	s.entries = envOr("NPLN_FEST_ENTRIES", filepath.Join(filepath.Dir(s.path), "festentries.json"))
+	s.tallyFile = envOr("NPLN_FEST_TALLIES", filepath.Join(filepath.Dir(s.path), "festtallies.json"))
 	s.ent = map[string]map[string]festEntryRec{}
+	s.tallies = map[string]*festTallyRec{}
 	var b []byte
+	var tb []byte
 	var err error
+	var terr error
 	if db := s.blob(); db != nil {
 		var ok bool
 		if b, ok, err = db.Get("festentries", "all"); err == nil && !ok {
 			if b, err = os.ReadFile(s.entries); err == nil { // import the old file, kept in place
 				_, err = db.Import("festentries", "all", b)
+			}
+		}
+		var tok bool
+		if tb, tok, terr = db.Get("festtallies", "all"); terr == nil && !tok {
+			if tb, terr = os.ReadFile(s.tallyFile); terr == nil {
+				_, terr = db.Import("festtallies", "all", tb)
 			}
 		}
 		if fb, fok, ferr := db.Get("fests", "all"); ferr == nil && fok {
@@ -290,10 +323,21 @@ func (s *festStore) init() {
 		}
 	} else {
 		b, err = os.ReadFile(s.entries)
+		tb, terr = os.ReadFile(s.tallyFile)
 	}
 	if err == nil {
 		if err := json.Unmarshal(b, &s.ent); err != nil {
 			log.Printf("[Fest] entries: %s", redact.Err(err))
+		}
+	}
+	if terr == nil {
+		if err := json.Unmarshal(tb, &s.tallies); err != nil {
+			log.Printf("[Fest] tallies: %s", redact.Err(err))
+		}
+		for _, t := range s.tallies {
+			if t != nil {
+				t.ensureMaps()
+			}
 		}
 	}
 }
@@ -380,10 +424,27 @@ func (s *festStore) viewFor(d FestDef, now time.Time) FestView {
 		Teams:            d.Teams,
 		Entries:          map[string]int{},
 		Times:            map[string]time.Time{"open": d.Open, "start": d.Start, "mid": d.Mid, "end": d.End, "close": d.Close},
+		HasKeys:          d.Keys != nil && (d.Keys.NoticeKey != "" || d.Keys.StartKey != "" || d.Keys.ResultWinningTeamKey != ""),
 	}
 	for _, e := range s.ent[d.ID] {
 		v.Entries[e.Team]++
 	}
+	if t := s.tallies[d.ID]; t != nil {
+		v.Matches = int64(len(t.SeenMatches))
+		if len(t.TeamMatches) > 0 {
+			v.TeamMatches = make(map[string]int64, len(t.TeamMatches))
+			for k, n := range t.TeamMatches {
+				v.TeamMatches[k] = n
+			}
+		}
+		if len(t.TeamWins) > 0 {
+			v.TeamWins = make(map[string]int64, len(t.TeamWins))
+			for k, n := range t.TeamWins {
+				v.TeamWins[k] = n
+			}
+		}
+	}
+	v.Leader = s.computeLeaderLocked(d)
 	return v
 }
 
@@ -488,13 +549,22 @@ func (s *festStore) entry(fest, uid string) (festEntryRec, bool) {
 
 // enter stores the player's team for a fest; a second call returns the first choice.
 func (s *festStore) enter(fest, uid, team, region string) (festEntryRec, error) {
+	return s.enterWithBaas(fest, uid, "", team, region)
+}
+
+func (s *festStore) enterWithBaas(fest, uid, baas, team, region string) (festEntryRec, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.init()
 	if e, ok := s.ent[fest][uid]; ok {
+		if e.BaasUserID == "" && baas != "" {
+			e.BaasUserID = baas
+			s.ent[fest][uid] = e
+			_ = s.saveLocked()
+		}
 		return e, nil
 	}
-	e := festEntryRec{Team: team, Region: region, Created: time.Now().UTC()}
+	e := festEntryRec{Team: team, Region: region, BaasUserID: baas, Created: time.Now().UTC()}
 	if s.ent[fest] == nil {
 		s.ent[fest] = map[string]festEntryRec{}
 	}
@@ -557,6 +627,11 @@ type FestView struct {
 	Teams            []string             `json:"teams"`
 	Times            map[string]time.Time `json:"times"`
 	Entries          map[string]int       `json:"entries_per_team"`
+	Matches          int64                `json:"matches"`
+	TeamMatches      map[string]int64     `json:"team_matches,omitempty"`
+	TeamWins         map[string]int64     `json:"team_wins,omitempty"`
+	Leader           string               `json:"leader,omitempty"`
+	HasKeys          bool                 `json:"has_keys,omitempty"`
 }
 
 // View lists every defined fest with its state at now and the number of entries per team.

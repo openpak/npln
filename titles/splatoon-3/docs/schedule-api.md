@@ -39,14 +39,15 @@ Default window: from two hours ago (the running slot) to 48 h ahead. `400` on a 
 ```json
 {"game": "s3", "fests": [{"id": "JUEA-00201", "state": "live", "regions": ["us"],
   "game_data": "juea-ability", "game_data_revision": "...", "teams": ["alpha","bravo","charlie"],
-  "times": {"open","start","mid","end","close"}, "entries_per_team": {"alpha": 12}}]}
+  "times": {"open","start","mid","end","close"}, "entries_per_team": {"alpha": 12},
+  "matches": 1, "team_matches": {"alpha": 1}, "team_wins": {"alpha": 1}, "leader": "alpha"}]}
 ```
 
 `state`: `scheduled` (before open, not served to consoles) | `announced` (open..start) | `live`
 (start..end) | `final` (end..close) | `closed`. Empty `fests` when none is defined.
-Results / winners are not available (see splatfest.md).
 
 ## Internal Splatfest management endpoints (`NPLN_FEST_ADMIN_KEY`)
 
 When `NPLN_FEST_ADMIN_KEY` is set, the same internal listener also serves `POST /internal/v1/fests/validate`,
-`PUT /internal/v1/fests`, and `DELETE /internal/v1/fests/{id}` (authenticated via `X-Internal-Key`; `404` when unset). See [splatfest.md](splatfest.md).
+`PUT /internal/v1/fests`, `DELETE /internal/v1/fests/{id}`, and `GET /internal/v1/fests/{id}/participants`
+(authenticated via `X-Internal-Key`; `404` when unset). See [splatfest.md](splatfest.md).

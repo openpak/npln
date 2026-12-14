@@ -100,6 +100,14 @@ func TestFestAdminAPI(t *testing.T) {
 		t.Fatalf("list: %d %s", list.Code, list.Body.String())
 	}
 
+	partRec := call("GET", "/internal/v1/fests/JUEA-00201/participants", "s3-admin-secret", "")
+	if partRec.Code != http.StatusOK || partRec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(partRec.Body.String(), `"game":"s3"`) {
+		t.Fatalf("participants: %d %s", partRec.Code, partRec.Body.String())
+	}
+	if rec := call("GET", "/internal/v1/fests/missing/participants", "s3-admin-secret", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing fest participants: want 404, got %d", rec.Code)
+	}
+
 	if rec := call("DELETE", "/internal/v1/fests/JUEA-00201", "s3-admin-secret", ""); rec.Code != http.StatusOK {
 		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
 	}

@@ -27,6 +27,7 @@ import (
 	emit "github.com/openpak/rewards-emit"
 
 	authpb "github.com/openpak/npln/proto/auth/v1"
+	commonpb "github.com/openpak/npln/proto/common"
 	friendspb "github.com/openpak/npln/proto/friends/v1"
 	gspb "github.com/openpak/npln/proto/gamesync/v1"
 	hydropb "github.com/openpak/npln/proto/hydro/v1"
@@ -187,6 +188,9 @@ type Options struct {
 
 	// Referee publishes Splatoon 3's match verdicts on gamesync (referee.go).
 	Referee bool
+
+	// OnRefereeVerdict runs asynchronously after a final match verdict (status 1) is published.
+	OnRefereeVerdict func(gsid, requestID string, verdict *commonpb.MapValue)
 
 	// Rewards reports online sessions to the rewards service under RewardsMetric (for example
 	// "turf_sessions.s3"): a player counts once they have shared a game session with at least one
