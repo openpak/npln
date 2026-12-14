@@ -19,6 +19,26 @@ var ugcStores struct {
 	list []*ugcStore
 }
 
+var gameRecords struct {
+	sync.Mutex
+	list []*gameRecord
+}
+
+var coopScenarios struct {
+	sync.Mutex
+	list []*coopScenarioServer
+}
+
+func pathHasUser(path string, set map[string]bool) bool {
+	seg := strings.Split(path, "/")
+	for i := 0; i+1 < len(seg); i++ {
+		if seg[i] == "users" && set[seg[i+1]] {
+			return true
+		}
+	}
+	return false
+}
+
 func init() { host.RegisterEraser(eraseUsers) }
 
 func eraseUsers(_ context.Context, uids []string) (int, error) {
@@ -60,6 +80,35 @@ func eraseUsers(_ context.Context, uids []string) (int, error) {
 	n += c
 	if err != nil {
 		return n, err
+	}
+
+	// Big Run, Eggstra Work, and Challenge tallies.
+	ec, err := Events.eraseUsers(set)
+	n += ec
+	if err != nil {
+		return n, err
+	}
+
+	gameRecords.Lock()
+	grList := append([]*gameRecord(nil), gameRecords.list...)
+	gameRecords.Unlock()
+	for _, gr := range grList {
+		tc, terr := gr.eraseUsers(set)
+		n += tc
+		if terr != nil {
+			return n, terr
+		}
+	}
+
+	coopScenarios.Lock()
+	csList := append([]*coopScenarioServer(nil), coopScenarios.list...)
+	coopScenarios.Unlock()
+	for _, cs := range csList {
+		sc, serr := cs.eraseUsers(set)
+		n += sc
+		if serr != nil {
+			return n, serr
+		}
 	}
 
 	// User documents (…/users/<uid>/…). The store has no owner field; the path is the owner.
@@ -124,13 +173,9 @@ func (u *ugcStore) eraseUsers(set map[string]bool) int {
 	defer u.mu.Unlock()
 	n := 0
 	for path := range u.docs {
-		seg := strings.Split(path, "/")
-		for i := 0; i+1 < len(seg); i++ {
-			if seg[i] == "users" && set[seg[i+1]] {
-				delete(u.docs, path)
-				n++
-				break
-			}
+		if pathHasUser(path, set) {
+			delete(u.docs, path)
+			n++
 		}
 	}
 	if n > 0 {

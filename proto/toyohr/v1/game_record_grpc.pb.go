@@ -20,6 +20,9 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	GameRecord_InitializeAttributes_FullMethodName = "/nn.npln.toyohr.v1.GameRecord/InitializeAttributes"
+	GameRecord_InitializeTag_FullMethodName        = "/nn.npln.toyohr.v1.GameRecord/InitializeTag"
+	GameRecord_GetTag_FullMethodName               = "/nn.npln.toyohr.v1.GameRecord/GetTag"
+	GameRecord_SelectTags_FullMethodName           = "/nn.npln.toyohr.v1.GameRecord/SelectTags"
 )
 
 // GameRecordClient is the client API for GameRecord service.
@@ -27,6 +30,9 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type GameRecordClient interface {
 	InitializeAttributes(ctx context.Context, in *InitializeAttributesRequest, opts ...grpc.CallOption) (*InitializeAttributesResponse, error)
+	InitializeTag(ctx context.Context, in *InitializeTagRequest, opts ...grpc.CallOption) (*InitializeTagResponse, error)
+	GetTag(ctx context.Context, in *GetTagRequest, opts ...grpc.CallOption) (*GetTagResponse, error)
+	SelectTags(ctx context.Context, in *SelectTagsRequest, opts ...grpc.CallOption) (*SelectTagsResponse, error)
 }
 
 type gameRecordClient struct {
@@ -47,11 +53,44 @@ func (c *gameRecordClient) InitializeAttributes(ctx context.Context, in *Initial
 	return out, nil
 }
 
+func (c *gameRecordClient) InitializeTag(ctx context.Context, in *InitializeTagRequest, opts ...grpc.CallOption) (*InitializeTagResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(InitializeTagResponse)
+	err := c.cc.Invoke(ctx, GameRecord_InitializeTag_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gameRecordClient) GetTag(ctx context.Context, in *GetTagRequest, opts ...grpc.CallOption) (*GetTagResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetTagResponse)
+	err := c.cc.Invoke(ctx, GameRecord_GetTag_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gameRecordClient) SelectTags(ctx context.Context, in *SelectTagsRequest, opts ...grpc.CallOption) (*SelectTagsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SelectTagsResponse)
+	err := c.cc.Invoke(ctx, GameRecord_SelectTags_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // GameRecordServer is the server API for GameRecord service.
 // All implementations must embed UnimplementedGameRecordServer
 // for forward compatibility.
 type GameRecordServer interface {
 	InitializeAttributes(context.Context, *InitializeAttributesRequest) (*InitializeAttributesResponse, error)
+	InitializeTag(context.Context, *InitializeTagRequest) (*InitializeTagResponse, error)
+	GetTag(context.Context, *GetTagRequest) (*GetTagResponse, error)
+	SelectTags(context.Context, *SelectTagsRequest) (*SelectTagsResponse, error)
 	mustEmbedUnimplementedGameRecordServer()
 }
 
@@ -64,6 +103,15 @@ type UnimplementedGameRecordServer struct{}
 
 func (UnimplementedGameRecordServer) InitializeAttributes(context.Context, *InitializeAttributesRequest) (*InitializeAttributesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method InitializeAttributes not implemented")
+}
+func (UnimplementedGameRecordServer) InitializeTag(context.Context, *InitializeTagRequest) (*InitializeTagResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method InitializeTag not implemented")
+}
+func (UnimplementedGameRecordServer) GetTag(context.Context, *GetTagRequest) (*GetTagResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetTag not implemented")
+}
+func (UnimplementedGameRecordServer) SelectTags(context.Context, *SelectTagsRequest) (*SelectTagsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SelectTags not implemented")
 }
 func (UnimplementedGameRecordServer) mustEmbedUnimplementedGameRecordServer() {}
 func (UnimplementedGameRecordServer) testEmbeddedByValue()                    {}
@@ -104,6 +152,60 @@ func _GameRecord_InitializeAttributes_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _GameRecord_InitializeTag_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(InitializeTagRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GameRecordServer).InitializeTag(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GameRecord_InitializeTag_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GameRecordServer).InitializeTag(ctx, req.(*InitializeTagRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _GameRecord_GetTag_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetTagRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GameRecordServer).GetTag(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GameRecord_GetTag_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GameRecordServer).GetTag(ctx, req.(*GetTagRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _GameRecord_SelectTags_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SelectTagsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GameRecordServer).SelectTags(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GameRecord_SelectTags_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GameRecordServer).SelectTags(ctx, req.(*SelectTagsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // GameRecord_ServiceDesc is the grpc.ServiceDesc for GameRecord service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -114,6 +216,18 @@ var GameRecord_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "InitializeAttributes",
 			Handler:    _GameRecord_InitializeAttributes_Handler,
+		},
+		{
+			MethodName: "InitializeTag",
+			Handler:    _GameRecord_InitializeTag_Handler,
+		},
+		{
+			MethodName: "GetTag",
+			Handler:    _GameRecord_GetTag_Handler,
+		},
+		{
+			MethodName: "SelectTags",
+			Handler:    _GameRecord_SelectTags_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

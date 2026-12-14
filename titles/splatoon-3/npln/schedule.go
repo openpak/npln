@@ -17,12 +17,15 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
+	"sort"
+	"strconv"
 	"sync/atomic"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	commonpb "github.com/openpak/npln/proto/common"
 	toyohrpb "github.com/openpak/npln/proto/toyohr/v1"
 	"github.com/openpak/npln/titles/splatoon-3/rotation"
 )
@@ -111,32 +114,208 @@ func (s *scheduleServer) SelectVsSchedules(_ context.Context, req *toyohrpb.Sele
 	return out, nil
 }
 
+// CoopShiftEntry is the unified view of a Normal, Big Run, or Eggstra Work shift served to both gRPC and /api/v1/schedule.json.
+type CoopShiftEntry struct {
+	Kind         string    `json:"kind"`
+	ID           string    `json:"id,omitempty"`
+	Title        string    `json:"title,omitempty"`
+	Start        time.Time `json:"start"`
+	End          time.Time `json:"end"`
+	ShiftID      string    `json:"shift_id"`
+	Stage        int32     `json:"stage"`
+	Boss         string    `json:"boss"`
+	MainWeapons  []int64   `json:"main_weapons"`
+	KumaWeapon   int32     `json:"kuma_weapon"`
+	KumaWeapons  []int64   `json:"kuma_weapons,omitempty"`
+	RewardType   string    `json:"reward_type,omitempty"`
+	RewardGearID int32     `json:"reward_gear_id,omitempty"`
+	Rewards      []int64   `json:"rewards,omitempty"`
+	GoldBorder   int64     `json:"gold_border,omitempty"`
+	SilverBorder int64     `json:"silver_border,omitempty"`
+	BronzeBorder int64     `json:"bronze_border,omitempty"`
+	IsSpecial    bool      `json:"is_special,omitempty"`
+	SpecialAry   []int64   `json:"special_ary,omitempty"`
+	RandomAry    []int64   `json:"random_ary,omitempty"`
+	WaveAry      []int64   `json:"wave_ary,omitempty"`
+}
+
+// BuildCoopShifts merges the normal rotation shifts with any active/upcoming Big Runs (slot list 1, non-overlapping)
+// and Eggstra Work contests (slot list 2).
+func BuildCoopShifts(rot *rotation.File, from, to time.Time) []CoopShiftEntry {
+	if rot == nil {
+		return nil
+	}
+	bigRuns := Events.ActiveBigRuns(from, to.Add(4*24*time.Hour))
+	var list1 []CoopShiftEntry
+	for _, w := range rot.Coop {
+		if !overlaps(from, to, w.Start, w.End) {
+			continue
+		}
+		segs := []rotation.Window{{Start: w.Start, End: w.End}}
+		for _, br := range bigRuns {
+			var next []rotation.Window
+			for _, seg := range segs {
+				if !overlaps(seg.Start, seg.End, br.Start, br.End) {
+					next = append(next, seg)
+					continue
+				}
+				if seg.Start.Before(br.Start) {
+					next = append(next, rotation.Window{Start: seg.Start, End: br.Start})
+				}
+				if br.End.Before(seg.End) {
+					next = append(next, rotation.Window{Start: br.End, End: seg.End})
+				}
+			}
+			segs = next
+		}
+		for _, seg := range segs {
+			if !overlaps(from, to, seg.Start, seg.End) {
+				continue
+			}
+			list1 = append(list1, CoopShiftEntry{
+				Kind:         "normal",
+				Start:        seg.Start.UTC(),
+				End:          seg.End.UTC(),
+				ShiftID:      seg.Start.UTC().Format("20060102150405"),
+				Stage:        CoopStage(seg.Start),
+				Boss:         "SakelienGiant",
+				MainWeapons:  []int64{-1, -1, -1, -1},
+				KumaWeapon:   -1,
+				RewardType:   "Head",
+				RewardGearID: 21010,
+			})
+		}
+	}
+	for _, br := range bigRuns {
+		list1 = append(list1, CoopShiftEntry{
+			Kind:         EventKindBigRun,
+			ID:           br.ID,
+			Title:        br.Title,
+			Start:        br.Start.UTC(),
+			End:          br.End.UTC(),
+			ShiftID:      br.ShiftID(),
+			Stage:        br.Stage,
+			Boss:         br.Boss,
+			MainWeapons:  append([]int64(nil), br.MainWeapons...),
+			KumaWeapon:   br.KumaWeapon,
+			KumaWeapons:  append([]int64(nil), br.KumaWeapons...),
+			RewardType:   br.RewardType,
+			RewardGearID: br.RewardGearID,
+			Rewards:      append([]int64(nil), br.Rewards...),
+			GoldBorder:   br.GoldBorder,
+			SilverBorder: br.SilverBorder,
+			BronzeBorder: br.BronzeBorder,
+			IsSpecial:    br.IsSpecial,
+		})
+	}
+	sort.Slice(list1, func(i, j int) bool { return list1[i].Start.Before(list1[j].Start) })
+	if len(list1) > 10 {
+		list1 = list1[:10]
+	}
+
+	list2 := make([]CoopShiftEntry, 0, 5)
+	for _, ew := range Events.ActiveEggstraWorks(from, to.Add(31*24*time.Hour)) {
+		list2 = append(list2, CoopShiftEntry{
+			Kind:        EventKindEggstraWork,
+			ID:          ew.ID,
+			Title:       ew.Title,
+			Start:       ew.Start.UTC(),
+			End:         ew.End.UTC(),
+			ShiftID:     ew.ShiftID(),
+			Stage:       ew.Stage,
+			Boss:        ew.Boss,
+			MainWeapons: append([]int64(nil), ew.MainWeapons...),
+			KumaWeapon:  ew.KumaWeapon,
+			KumaWeapons: append([]int64(nil), ew.KumaWeapons...),
+			Rewards:     append([]int64(nil), ew.Rewards...),
+			SpecialAry:  append([]int64(nil), ew.SpecialAry...),
+			RandomAry:   append([]int64(nil), ew.RandomAry...),
+			WaveAry:     append([]int64(nil), ew.WaveAry...),
+		})
+	}
+	return append(list1, list2...)
+}
+
+func int64ArrValue(xs []int64) *commonpb.Value {
+	vs := make([]*commonpb.Value, len(xs))
+	for i, x := range xs {
+		vs[i] = iv(x)
+	}
+	return arrVal(vs...)
+}
+
 func (s *scheduleServer) SelectCoopSchedules(_ context.Context, req *toyohrpb.SelectCoopSchedulesRequest) (*toyohrpb.SelectCoopSchedulesResponse, error) {
 	rot := s.cur.Load()
 	// The game needs the current shift and the two after it; ask three days of the rotation.
 	from, to := window(req.GetCurrentTime(), 3*24*time.Hour)
+	shifts := BuildCoopShifts(rot, from, to)
 	out := &toyohrpb.SelectCoopSchedulesResponse{}
-	for i, w := range rot.Coop {
-		if !overlaps(from, to, w.Start, w.End) {
-			continue
-		}
-		out.Schedules = append(out.Schedules, &toyohrpb.CoopSchedule{
+	for i, sh := range shifts {
+		sc := &toyohrpb.CoopSchedule{
 			Name:          fmt.Sprintf("%s/coopSchedules/%d", targetName(req.GetTarget()), i),
 			ScheduleSetId: SetID(rot),
-			StartTime:     ts(w.Start),
-			EndTime:       ts(w.End),
-			ShiftId:       w.Start.UTC().Format("20060102150405"), // the shift's start, as Nintendo names shifts
-			Timestamp:     ts(w.Start),
-			// The current shift is checked against the game's own tables: the stage must exist,
-			// each weapon too unless it is -1 (random), the Grizzco weapon unless negative. A
-			// rotation file written before these rules carries made-up ids, so they are set here.
-			Normal: &toyohrpb.CoopSchedule_Normal{
-				Stage: CoopStage(w.Start), Boss: "SakelienGiant", MainWeapons: []int64{-1, -1, -1, -1}, KumaWeapon: -1,
-				// The lobby refuses a shift without a monthly reward: a gear type and a gear id
-				// that exists in that type's table (docs/provenance.md).
-				RewardType: "Head", RewardGearId: 21010,
-			},
-		})
+			StartTime:     ts(sh.Start),
+			EndTime:       ts(sh.End),
+			ShiftId:       sh.ShiftID,
+			Timestamp:     ts(sh.Start),
+		}
+		switch sh.Kind {
+		case EventKindBigRun:
+			attrs := map[string]*commonpb.Value{
+				"BigRunParams": mapVal(map[string]*commonpb.Value{
+					"RewardBorders": mapVal(map[string]*commonpb.Value{
+						"Gold":   iv(sh.GoldBorder),
+						"Silver": iv(sh.SilverBorder),
+						"Bronze": iv(sh.BronzeBorder),
+					}),
+					"IsSpecial": bv(sh.IsSpecial),
+				}),
+			}
+			if len(sh.KumaWeapons) > 0 {
+				attrs["KumaWeapons"] = int64ArrValue(sh.KumaWeapons)
+			}
+			sc.BigRun = &toyohrpb.CoopSchedule_BigRun{
+				Unk1:         1,
+				Stage:        sh.Stage,
+				Boss:         sh.Boss,
+				MainWeapons:  sh.MainWeapons,
+				KumaWeapon:   sh.KumaWeapon,
+				RewardType:   sh.RewardType,
+				RewardGearId: sh.RewardGearID,
+				Rewards:      sh.Rewards,
+				Attributes:   &commonpb.MapValue{Fields: attrs},
+			}
+		case EventKindEggstraWork:
+			attrs := map[string]*commonpb.Value{
+				"ContestParams": mapVal(map[string]*commonpb.Value{
+					"SpecialAry": int64ArrValue(sh.SpecialAry),
+					"RandomAry":  int64ArrValue(sh.RandomAry),
+					"WaveAry":    int64ArrValue(sh.WaveAry),
+				}),
+			}
+			if len(sh.KumaWeapons) > 0 {
+				attrs["KumaWeapons"] = int64ArrValue(sh.KumaWeapons)
+			}
+			sc.TeamContest = &toyohrpb.CoopSchedule_TeamContest{
+				Unk1:        1,
+				Stage:       sh.Stage,
+				Boss:        sh.Boss,
+				MainWeapons: sh.MainWeapons,
+				KumaWeapon:  sh.KumaWeapon,
+				Rewards:     sh.Rewards,
+				Attributes:  &commonpb.MapValue{Fields: attrs},
+			}
+		default:
+			sc.Normal = &toyohrpb.CoopSchedule_Normal{
+				Stage:        sh.Stage,
+				Boss:         sh.Boss,
+				MainWeapons:  sh.MainWeapons,
+				KumaWeapon:   sh.KumaWeapon,
+				RewardType:   sh.RewardType,
+				RewardGearId: sh.RewardGearID,
+			}
+		}
+		out.Schedules = append(out.Schedules, sc)
 	}
 	out.Etag = etag(out)
 	log.Printf("[Schedule] SelectCoopSchedules -> %d", len(out.Schedules))
@@ -177,15 +356,46 @@ func CoopStage(start time.Time) int32 {
 	return coopStages[n%int64(len(coopStages))]
 }
 
-// SelectLeagueSchedules answers no Challenge events. That is what the game is served when no
-// event is on, and it accepts it; the generated event (one spanning the whole rotation, a slot per
-// versus window) was the prime suspect for the lobby discarding the set (docs/provenance.md).
-//
-// ponytail: operator-defined Challenge events are a later feature; rotation.League stays in the
-// file and is validated, only not served.
-func (s *scheduleServer) SelectLeagueSchedules(context.Context, *toyohrpb.SelectLeagueSchedulesRequest) (*toyohrpb.SelectLeagueSchedulesResponse, error) {
-	log.Printf("[Schedule] SelectLeagueSchedules -> 0 (no Challenge event)")
-	return &toyohrpb.SelectLeagueSchedulesResponse{}, nil
+// SelectLeagueSchedules serves operator-defined Challenge events (1..6 slots, required EventTypeId),
+// or 0 schedules when none is active/upcoming (which the game accepts).
+func (s *scheduleServer) SelectLeagueSchedules(_ context.Context, req *toyohrpb.SelectLeagueSchedulesRequest) (*toyohrpb.SelectLeagueSchedulesResponse, error) {
+	rot := s.cur.Load()
+	from, _ := window(req.GetCurrentTime(), 0)
+	challenges := Events.ActiveChallenges(from)
+	out := &toyohrpb.SelectLeagueSchedulesResponse{}
+	for _, c := range challenges {
+		base := targetName(req.GetTarget()) + "/leagueSchedules/" + c.ID
+		attrs := map[string]*commonpb.Value{
+			"EventTypeId": sv(c.EventTypeID),
+		}
+		if c.URL != "" {
+			attrs["Url"] = sv(c.URL)
+		}
+		if c.URLForQR != "" {
+			attrs["UrlForQr"] = sv(c.URLForQR)
+		}
+		slots := make([]*toyohrpb.LeagueSchedule_Slot, len(c.Slots))
+		for j, sl := range c.Slots {
+			slots[j] = &toyohrpb.LeagueSchedule_Slot{
+				Name:      base + "/slots/" + strconv.Itoa(j+1),
+				StartTime: ts(sl.Start),
+				EndTime:   ts(sl.End),
+			}
+		}
+		out.Schedules = append(out.Schedules, &toyohrpb.LeagueSchedule{
+			Name:          base,
+			Rule:          c.Rule,
+			Stages:        append([]int32(nil), c.Stages...),
+			Attributes:    &commonpb.MapValue{Fields: attrs},
+			ScheduleSetId: SetID(rot),
+			Timestamp:     ts(c.Start),
+			Slots:         slots,
+			StartTime:     ts(c.Start),
+			EndTime:       ts(c.End),
+		})
+	}
+	log.Printf("[Schedule] SelectLeagueSchedules -> %d", len(out.Schedules))
+	return out, nil
 }
 
 // SelectVsParams carries timestamps of its own and must sit on the same time base as the

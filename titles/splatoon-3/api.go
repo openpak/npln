@@ -37,10 +37,15 @@ var current atomic.Pointer[rotation.File]
 func routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/schedule.json", serveSchedule)
 	mux.HandleFunc("GET /api/v1/fests.json", serveFests)
+	mux.HandleFunc("GET /api/v1/events.json", serveEvents)
 	mux.HandleFunc("POST /internal/v1/fests/validate", festAdminAuth(validateFest))
 	mux.HandleFunc("PUT /internal/v1/fests", festAdminAuth(upsertFest))
 	mux.HandleFunc("DELETE /internal/v1/fests/{id}", festAdminAuth(deleteFest))
 	mux.HandleFunc("GET /internal/v1/fests/{id}/participants", festAdminAuth(festParticipants))
+	mux.HandleFunc("POST /internal/v1/events/validate", festAdminAuth(validateEvent))
+	mux.HandleFunc("PUT /internal/v1/events", festAdminAuth(upsertEvent))
+	mux.HandleFunc("DELETE /internal/v1/events/{kind}/{id}", festAdminAuth(deleteEvent))
+	mux.HandleFunc("GET /internal/v1/events/{kind}/{id}/participants", festAdminAuth(eventParticipants))
 }
 
 var ruleNames = map[int32]string{0: "turf_war", 1: "splat_zones", 2: "tower_control", 3: "rainmaker", 4: "clam_blitz"}
@@ -59,23 +64,47 @@ type apiSlot struct {
 }
 
 type apiCoop struct {
-	Start      time.Time `json:"start"`
-	End        time.Time `json:"end"`
-	ShiftID    string    `json:"shift_id"`
-	Stage      int32     `json:"stage"`
-	Boss       string    `json:"boss"`
-	KumaWeapon int32     `json:"kuma_weapon"`
-	Weapons    []int64   `json:"main_weapons"` // -1 = random
+	Kind         string    `json:"kind"` // normal | big_run | eggstra_work
+	ID           string    `json:"id,omitempty"`
+	Title        string    `json:"title,omitempty"`
+	Start        time.Time `json:"start"`
+	End          time.Time `json:"end"`
+	ShiftID      string    `json:"shift_id"`
+	Stage        int32     `json:"stage"`
+	Boss         string    `json:"boss"`
+	KumaWeapon   int32     `json:"kuma_weapon"`
+	Weapons      []int64   `json:"main_weapons"` // -1 = random
+	GoldBorder   int64     `json:"gold_border,omitempty"`
+	SilverBorder int64     `json:"silver_border,omitempty"`
+	BronzeBorder int64     `json:"bronze_border,omitempty"`
+}
+
+type apiChallengeSlot struct {
+	Start time.Time `json:"start"`
+	End   time.Time `json:"end"`
+}
+
+type apiChallenge struct {
+	ID          string             `json:"id"`
+	Title       string             `json:"title,omitempty"`
+	EventTypeID string             `json:"event_type_id"`
+	Rule        int32              `json:"rule"`
+	RuleName    string             `json:"rule_name"`
+	Stages      []int32            `json:"stages"`
+	Start       time.Time          `json:"start"`
+	End         time.Time          `json:"end"`
+	Slots       []apiChallengeSlot `json:"slots"`
 }
 
 type apiSchedule struct {
-	Game        string      `json:"game"`
-	GeneratedAt time.Time   `json:"generated_at"`
-	SetID       string      `json:"set_id"`
-	ValidUntil  time.Time   `json:"valid_until"`
-	Vs          []apiSlot   `json:"vs"`
-	Coop        []apiCoop   `json:"coop"`
-	Season      []apiWindow `json:"season"`
+	Game        string         `json:"game"`
+	GeneratedAt time.Time      `json:"generated_at"`
+	SetID       string         `json:"set_id"`
+	ValidUntil  time.Time      `json:"valid_until"`
+	Vs          []apiSlot      `json:"vs"`
+	Coop        []apiCoop      `json:"coop"`
+	Challenges  []apiChallenge `json:"challenges"`
+	Season      []apiWindow    `json:"season"`
 }
 
 type apiWindow struct {
@@ -108,7 +137,7 @@ func serveSchedule(w http.ResponseWriter, r *http.Request) {
 	in := func(s, e time.Time) bool { return s.Before(to) && e.After(from) }
 
 	out := apiSchedule{Game: "s3", GeneratedAt: now, SetID: npln.SetID(rot), ValidUntil: rot.VsEnd(),
-		Vs: []apiSlot{}, Coop: []apiCoop{}, Season: []apiWindow{}}
+		Vs: []apiSlot{}, Coop: []apiCoop{}, Challenges: []apiChallenge{}, Season: []apiWindow{}}
 	for _, v := range rot.Vs {
 		if !in(v.Start, v.End) {
 			continue
@@ -128,11 +157,27 @@ func serveSchedule(w http.ResponseWriter, r *http.Request) {
 		s.Modes = append(s.Modes, mode("x", rr[2], v.X.Stages), mode("league", rr[3], v.League.Stages))
 		out.Vs = append(out.Vs, s)
 	}
-	for _, c := range rot.Coop {
-		if in(c.Start, c.End) {
-			out.Coop = append(out.Coop, apiCoop{Start: c.Start.UTC(), End: c.End.UTC(), ShiftID: c.Start.UTC().Format("20060102150405"),
-				Stage: npln.CoopStage(c.Start), Boss: "SakelienGiant", KumaWeapon: -1, Weapons: []int64{-1, -1, -1, -1}})
+	for _, c := range npln.BuildCoopShifts(rot, from, to) {
+		out.Coop = append(out.Coop, apiCoop{
+			Kind: c.Kind, ID: c.ID, Title: c.Title,
+			Start: c.Start.UTC(), End: c.End.UTC(), ShiftID: c.ShiftID,
+			Stage: c.Stage, Boss: c.Boss, KumaWeapon: c.KumaWeapon, Weapons: c.MainWeapons,
+			GoldBorder: c.GoldBorder, SilverBorder: c.SilverBorder, BronzeBorder: c.BronzeBorder,
+		})
+	}
+	for _, ch := range npln.Events.ActiveChallenges(from) {
+		if !in(ch.Start, ch.End) {
+			continue
 		}
+		slots := make([]apiChallengeSlot, len(ch.Slots))
+		for i, sl := range ch.Slots {
+			slots[i] = apiChallengeSlot{Start: sl.Start.UTC(), End: sl.End.UTC()}
+		}
+		out.Challenges = append(out.Challenges, apiChallenge{
+			ID: ch.ID, Title: ch.Title, EventTypeID: ch.EventTypeID,
+			Rule: ch.Rule, RuleName: ruleNames[ch.Rule], Stages: ch.Stages,
+			Start: ch.Start.UTC(), End: ch.End.UTC(), Slots: slots,
+		})
 	}
 	for _, s := range rot.Season {
 		if in(s.Start, s.End) {

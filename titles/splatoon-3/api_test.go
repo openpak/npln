@@ -115,3 +115,84 @@ func TestFestAdminAPI(t *testing.T) {
 		t.Fatalf("delete missing: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestEventsAdminAndScheduleAPI(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("NPLN_ROTATION", filepath.Join(dir, "rotation.json"))
+	npln.Events.Reset()
+	defer npln.Events.Reset()
+
+	now := time.Now().UTC().Truncate(time.Hour)
+	current.Store(rotation.Generate(now, 72, 24, 1))
+	defer current.Store(nil)
+
+	mux := http.NewServeMux()
+	routes(mux)
+
+	call := func(method, path, key, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if key != "" {
+			req.Header.Set("X-Internal-Key", key)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if rec := call("POST", "/internal/v1/events/validate", "anything", `{}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("unset key: want 404, got %d", rec.Code)
+	}
+	t.Setenv("NPLN_FEST_ADMIN_KEY", "s3-admin-secret")
+	if rec := call("PUT", "/internal/v1/events", "wrong", `{}`); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("bad key: want 401, got %d", rec.Code)
+	}
+
+	brBody, _ := json.Marshal(npln.EventEnvelope{
+		Kind: npln.EventKindBigRun,
+		BigRun: &npln.BigRunDef{
+			ID: "BR-API-1", Title: "Wahoo Big Run", Stage: 100, Boss: "Triple",
+			GoldBorder: 140, SilverBorder: 115, BronzeBorder: 90, IsSpecial: true,
+			Start: now.Add(-time.Hour), End: now.Add(5 * time.Hour),
+		},
+	})
+	if rec := call("POST", "/internal/v1/events/validate", "s3-admin-secret", string(brBody)); rec.Code != http.StatusOK {
+		t.Fatalf("validate big_run: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call("PUT", "/internal/v1/events", "s3-admin-secret", string(brBody)); rec.Code != http.StatusOK {
+		t.Fatalf("upsert big_run: %d %s", rec.Code, rec.Body.String())
+	}
+
+	chBody, _ := json.Marshal(npln.EventEnvelope{
+		Kind: npln.EventKindChallenge,
+		Challenge: &npln.ChallengeDef{
+			ID: "CH-API-1", Title: "Trizooka", EventTypeID: "UltraShotFestival",
+			Rule: 1, Stages: []int32{1, 2},
+			Start: now.Add(-time.Hour), End: now.Add(4 * time.Hour),
+			Slots: []npln.ChallengeSlot{{Start: now.Add(-time.Hour), End: now.Add(2 * time.Hour)}},
+		},
+	})
+	if rec := call("PUT", "/internal/v1/events", "s3-admin-secret", string(chBody)); rec.Code != http.StatusOK {
+		t.Fatalf("upsert challenge: %d %s", rec.Code, rec.Body.String())
+	}
+
+	evRec := call("GET", "/api/v1/events.json", "", "")
+	if evRec.Code != http.StatusOK || !strings.Contains(evRec.Body.String(), "BR-API-1") || !strings.Contains(evRec.Body.String(), "CH-API-1") {
+		t.Fatalf("events.json: %d %s", evRec.Code, evRec.Body.String())
+	}
+
+	schedRec := call("GET", "/api/v1/schedule.json", "", "")
+	if schedRec.Code != http.StatusOK || !strings.Contains(schedRec.Body.String(), `"kind":"big_run"`) || !strings.Contains(schedRec.Body.String(), `"UltraShotFestival"`) {
+		t.Fatalf("schedule.json: %d %s", schedRec.Code, schedRec.Body.String())
+	}
+
+	partRec := call("GET", "/internal/v1/events/big_run/BR-API-1/participants", "s3-admin-secret", "")
+	if partRec.Code != http.StatusOK || partRec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("participants: %d %s", partRec.Code, partRec.Body.String())
+	}
+	if rec := call("DELETE", "/internal/v1/events/big_run/BR-API-1", "s3-admin-secret", ""); rec.Code != http.StatusOK {
+		t.Fatalf("delete big_run: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call("DELETE", "/internal/v1/events/big_run/BR-API-1", "s3-admin-secret", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("delete missing: %d %s", rec.Code, rec.Body.String())
+	}
+}

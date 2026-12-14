@@ -373,15 +373,17 @@ func (x *VsSchedule) GetScheduleSetId() string {
 }
 
 type CoopSchedule struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Field_2       int32                  `protobuf:"varint,2,opt,name=field_2,json=field2,proto3" json:"field_2,omitempty"`
-	ScheduleSetId string                 `protobuf:"bytes,3,opt,name=schedule_set_id,json=scheduleSetId,proto3" json:"schedule_set_id,omitempty"`
-	StartTime     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
-	EndTime       *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
-	Normal        *CoopSchedule_Normal   `protobuf:"bytes,6,opt,name=normal,proto3" json:"normal,omitempty"`
-	ShiftId       string                 `protobuf:"bytes,9,opt,name=shift_id,json=shiftId,proto3" json:"shift_id,omitempty"`
-	Timestamp     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	state         protoimpl.MessageState    `protogen:"open.v1"`
+	Name          string                    `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Field_2       int32                     `protobuf:"varint,2,opt,name=field_2,json=field2,proto3" json:"field_2,omitempty"`
+	ScheduleSetId string                    `protobuf:"bytes,3,opt,name=schedule_set_id,json=scheduleSetId,proto3" json:"schedule_set_id,omitempty"`
+	StartTime     *timestamppb.Timestamp    `protobuf:"bytes,4,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	EndTime       *timestamppb.Timestamp    `protobuf:"bytes,5,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
+	Normal        *CoopSchedule_Normal      `protobuf:"bytes,6,opt,name=normal,proto3" json:"normal,omitempty"`
+	BigRun        *CoopSchedule_BigRun      `protobuf:"bytes,7,opt,name=big_run,json=bigRun,proto3" json:"big_run,omitempty"`
+	TeamContest   *CoopSchedule_TeamContest `protobuf:"bytes,8,opt,name=team_contest,json=teamContest,proto3" json:"team_contest,omitempty"`
+	ShiftId       string                    `protobuf:"bytes,9,opt,name=shift_id,json=shiftId,proto3" json:"shift_id,omitempty"`
+	Timestamp     *timestamppb.Timestamp    `protobuf:"bytes,10,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -454,6 +456,20 @@ func (x *CoopSchedule) GetEndTime() *timestamppb.Timestamp {
 func (x *CoopSchedule) GetNormal() *CoopSchedule_Normal {
 	if x != nil {
 		return x.Normal
+	}
+	return nil
+}
+
+func (x *CoopSchedule) GetBigRun() *CoopSchedule_BigRun {
+	if x != nil {
+		return x.BigRun
+	}
+	return nil
+}
+
+func (x *CoopSchedule) GetTeamContest() *CoopSchedule_TeamContest {
+	if x != nil {
+		return x.TeamContest
 	}
 	return nil
 }
@@ -2012,6 +2028,214 @@ func (x *CoopSchedule_Normal) GetAttributes() *common.MapValue {
 	return nil
 }
 
+type CoopSchedule_BigRun struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Unk1          int32                  `protobuf:"varint,1,opt,name=unk1,proto3" json:"unk1,omitempty"`
+	Stage         int32                  `protobuf:"varint,2,opt,name=stage,proto3" json:"stage,omitempty"`
+	Boss          string                 `protobuf:"bytes,3,opt,name=boss,proto3" json:"boss,omitempty"`
+	MainWeapons   []int64                `protobuf:"varint,4,rep,packed,name=main_weapons,json=mainWeapons,proto3" json:"main_weapons,omitempty"`
+	KumaWeapon    int32                  `protobuf:"varint,5,opt,name=kuma_weapon,json=kumaWeapon,proto3" json:"kuma_weapon,omitempty"`
+	RewardType    string                 `protobuf:"bytes,6,opt,name=reward_type,json=rewardType,proto3" json:"reward_type,omitempty"`
+	RewardGearId  int32                  `protobuf:"varint,7,opt,name=reward_gear_id,json=rewardGearId,proto3" json:"reward_gear_id,omitempty"`
+	Rewards       []int64                `protobuf:"varint,8,rep,packed,name=rewards,proto3" json:"rewards,omitempty"`
+	Attributes    *common.MapValue       `protobuf:"bytes,9,opt,name=attributes,proto3" json:"attributes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CoopSchedule_BigRun) Reset() {
+	*x = CoopSchedule_BigRun{}
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CoopSchedule_BigRun) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CoopSchedule_BigRun) ProtoMessage() {}
+
+func (x *CoopSchedule_BigRun) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CoopSchedule_BigRun.ProtoReflect.Descriptor instead.
+func (*CoopSchedule_BigRun) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_resources_proto_rawDescGZIP(), []int{5, 1}
+}
+
+func (x *CoopSchedule_BigRun) GetUnk1() int32 {
+	if x != nil {
+		return x.Unk1
+	}
+	return 0
+}
+
+func (x *CoopSchedule_BigRun) GetStage() int32 {
+	if x != nil {
+		return x.Stage
+	}
+	return 0
+}
+
+func (x *CoopSchedule_BigRun) GetBoss() string {
+	if x != nil {
+		return x.Boss
+	}
+	return ""
+}
+
+func (x *CoopSchedule_BigRun) GetMainWeapons() []int64 {
+	if x != nil {
+		return x.MainWeapons
+	}
+	return nil
+}
+
+func (x *CoopSchedule_BigRun) GetKumaWeapon() int32 {
+	if x != nil {
+		return x.KumaWeapon
+	}
+	return 0
+}
+
+func (x *CoopSchedule_BigRun) GetRewardType() string {
+	if x != nil {
+		return x.RewardType
+	}
+	return ""
+}
+
+func (x *CoopSchedule_BigRun) GetRewardGearId() int32 {
+	if x != nil {
+		return x.RewardGearId
+	}
+	return 0
+}
+
+func (x *CoopSchedule_BigRun) GetRewards() []int64 {
+	if x != nil {
+		return x.Rewards
+	}
+	return nil
+}
+
+func (x *CoopSchedule_BigRun) GetAttributes() *common.MapValue {
+	if x != nil {
+		return x.Attributes
+	}
+	return nil
+}
+
+type CoopSchedule_TeamContest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Unk1          int32                  `protobuf:"varint,1,opt,name=unk1,proto3" json:"unk1,omitempty"`
+	Stage         int32                  `protobuf:"varint,2,opt,name=stage,proto3" json:"stage,omitempty"`
+	Boss          string                 `protobuf:"bytes,3,opt,name=boss,proto3" json:"boss,omitempty"`
+	MainWeapons   []int64                `protobuf:"varint,4,rep,packed,name=main_weapons,json=mainWeapons,proto3" json:"main_weapons,omitempty"`
+	KumaWeapon    int32                  `protobuf:"varint,5,opt,name=kuma_weapon,json=kumaWeapon,proto3" json:"kuma_weapon,omitempty"`
+	Unk6          []int64                `protobuf:"varint,6,rep,packed,name=unk6,proto3" json:"unk6,omitempty"`
+	Rewards       []int64                `protobuf:"varint,7,rep,packed,name=rewards,proto3" json:"rewards,omitempty"`
+	Attributes    *common.MapValue       `protobuf:"bytes,8,opt,name=attributes,proto3" json:"attributes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CoopSchedule_TeamContest) Reset() {
+	*x = CoopSchedule_TeamContest{}
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CoopSchedule_TeamContest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CoopSchedule_TeamContest) ProtoMessage() {}
+
+func (x *CoopSchedule_TeamContest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CoopSchedule_TeamContest.ProtoReflect.Descriptor instead.
+func (*CoopSchedule_TeamContest) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_resources_proto_rawDescGZIP(), []int{5, 2}
+}
+
+func (x *CoopSchedule_TeamContest) GetUnk1() int32 {
+	if x != nil {
+		return x.Unk1
+	}
+	return 0
+}
+
+func (x *CoopSchedule_TeamContest) GetStage() int32 {
+	if x != nil {
+		return x.Stage
+	}
+	return 0
+}
+
+func (x *CoopSchedule_TeamContest) GetBoss() string {
+	if x != nil {
+		return x.Boss
+	}
+	return ""
+}
+
+func (x *CoopSchedule_TeamContest) GetMainWeapons() []int64 {
+	if x != nil {
+		return x.MainWeapons
+	}
+	return nil
+}
+
+func (x *CoopSchedule_TeamContest) GetKumaWeapon() int32 {
+	if x != nil {
+		return x.KumaWeapon
+	}
+	return 0
+}
+
+func (x *CoopSchedule_TeamContest) GetUnk6() []int64 {
+	if x != nil {
+		return x.Unk6
+	}
+	return nil
+}
+
+func (x *CoopSchedule_TeamContest) GetRewards() []int64 {
+	if x != nil {
+		return x.Rewards
+	}
+	return nil
+}
+
+func (x *CoopSchedule_TeamContest) GetAttributes() *common.MapValue {
+	if x != nil {
+		return x.Attributes
+	}
+	return nil
+}
+
 type LeagueSchedule_Slot struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -2023,7 +2247,7 @@ type LeagueSchedule_Slot struct {
 
 func (x *LeagueSchedule_Slot) Reset() {
 	*x = LeagueSchedule_Slot{}
-	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[27]
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2035,7 +2259,7 @@ func (x *LeagueSchedule_Slot) String() string {
 func (*LeagueSchedule_Slot) ProtoMessage() {}
 
 func (x *LeagueSchedule_Slot) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[27]
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2111,7 +2335,8 @@ const file_proto_toyohr_v1_resources_proto_rawDesc = "" +
 	"\n" +
 	"x_settings\x18\x06 \x01(\v2\x1c.nn.npln.toyohr.v1.XSettingsR\txSettings\x12J\n" +
 	"\x0fleague_settings\x18\a \x01(\v2!.nn.npln.toyohr.v1.LeagueSettingsR\x0eleagueSettings\x12&\n" +
-	"\x0fschedule_set_id\x18\b \x01(\tR\rscheduleSetId\"\xe8\x04\n" +
+	"\x0fschedule_set_id\x18\b \x01(\tR\rscheduleSetId\"\xaf\n" +
+	"\n" +
 	"\fCoopSchedule\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x17\n" +
 	"\afield_2\x18\x02 \x01(\x05R\x06field2\x12&\n" +
@@ -2119,7 +2344,9 @@ const file_proto_toyohr_v1_resources_proto_rawDesc = "" +
 	"\n" +
 	"start_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x125\n" +
 	"\bend_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\x12>\n" +
-	"\x06normal\x18\x06 \x01(\v2&.nn.npln.toyohr.v1.CoopSchedule.NormalR\x06normal\x12\x19\n" +
+	"\x06normal\x18\x06 \x01(\v2&.nn.npln.toyohr.v1.CoopSchedule.NormalR\x06normal\x12?\n" +
+	"\abig_run\x18\a \x01(\v2&.nn.npln.toyohr.v1.CoopSchedule.BigRunR\x06bigRun\x12N\n" +
+	"\fteam_contest\x18\b \x01(\v2+.nn.npln.toyohr.v1.CoopSchedule.TeamContestR\vteamContest\x12\x19\n" +
 	"\bshift_id\x18\t \x01(\tR\ashiftId\x128\n" +
 	"\ttimestamp\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\x1a\xfb\x01\n" +
@@ -2134,6 +2361,32 @@ const file_proto_toyohr_v1_resources_proto_rawDesc = "" +
 	"\x0ereward_gear_id\x18\x06 \x01(\x05R\frewardGearId\x128\n" +
 	"\n" +
 	"attributes\x18\a \x01(\v2\x18.nn.npln.common.MapValueR\n" +
+	"attributes\x1a\xad\x02\n" +
+	"\x06BigRun\x12\x12\n" +
+	"\x04unk1\x18\x01 \x01(\x05R\x04unk1\x12\x14\n" +
+	"\x05stage\x18\x02 \x01(\x05R\x05stage\x12\x12\n" +
+	"\x04boss\x18\x03 \x01(\tR\x04boss\x12%\n" +
+	"\fmain_weapons\x18\x04 \x03(\x03B\x02\x10\x01R\vmainWeapons\x12\x1f\n" +
+	"\vkuma_weapon\x18\x05 \x01(\x05R\n" +
+	"kumaWeapon\x12\x1f\n" +
+	"\vreward_type\x18\x06 \x01(\tR\n" +
+	"rewardType\x12$\n" +
+	"\x0ereward_gear_id\x18\a \x01(\x05R\frewardGearId\x12\x1c\n" +
+	"\arewards\x18\b \x03(\x03B\x02\x10\x01R\arewards\x128\n" +
+	"\n" +
+	"attributes\x18\t \x01(\v2\x18.nn.npln.common.MapValueR\n" +
+	"attributes\x1a\x83\x02\n" +
+	"\vTeamContest\x12\x12\n" +
+	"\x04unk1\x18\x01 \x01(\x05R\x04unk1\x12\x14\n" +
+	"\x05stage\x18\x02 \x01(\x05R\x05stage\x12\x12\n" +
+	"\x04boss\x18\x03 \x01(\tR\x04boss\x12%\n" +
+	"\fmain_weapons\x18\x04 \x03(\x03B\x02\x10\x01R\vmainWeapons\x12\x1f\n" +
+	"\vkuma_weapon\x18\x05 \x01(\x05R\n" +
+	"kumaWeapon\x12\x16\n" +
+	"\x04unk6\x18\x06 \x03(\x03B\x02\x10\x01R\x04unk6\x12\x1c\n" +
+	"\arewards\x18\a \x03(\x03B\x02\x10\x01R\arewards\x128\n" +
+	"\n" +
+	"attributes\x18\b \x01(\v2\x18.nn.npln.common.MapValueR\n" +
 	"attributes\"\xaa\x02\n" +
 	"\x0eSeasonSchedule\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x17\n" +
@@ -2292,107 +2545,113 @@ func file_proto_toyohr_v1_resources_proto_rawDescGZIP() []byte {
 	return file_proto_toyohr_v1_resources_proto_rawDescData
 }
 
-var file_proto_toyohr_v1_resources_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_proto_toyohr_v1_resources_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_proto_toyohr_v1_resources_proto_goTypes = []any{
-	(*RegularSettings)(nil),       // 0: nn.npln.toyohr.v1.RegularSettings
-	(*BankaraSettings)(nil),       // 1: nn.npln.toyohr.v1.BankaraSettings
-	(*XSettings)(nil),             // 2: nn.npln.toyohr.v1.XSettings
-	(*LeagueSettings)(nil),        // 3: nn.npln.toyohr.v1.LeagueSettings
-	(*VsSchedule)(nil),            // 4: nn.npln.toyohr.v1.VsSchedule
-	(*CoopSchedule)(nil),          // 5: nn.npln.toyohr.v1.CoopSchedule
-	(*SeasonSchedule)(nil),        // 6: nn.npln.toyohr.v1.SeasonSchedule
-	(*LeagueSchedule)(nil),        // 7: nn.npln.toyohr.v1.LeagueSchedule
-	(*VsParams)(nil),              // 8: nn.npln.toyohr.v1.VsParams
-	(*MessageBody)(nil),           // 9: nn.npln.toyohr.v1.MessageBody
-	(*ReceivedMessage)(nil),       // 10: nn.npln.toyohr.v1.ReceivedMessage
-	(*KeepAlive)(nil),             // 11: nn.npln.toyohr.v1.KeepAlive
-	(*Report)(nil),                // 12: nn.npln.toyohr.v1.Report
-	(*SaveRecord)(nil),            // 13: nn.npln.toyohr.v1.SaveRecord
-	(*FestDecryptionKey)(nil),     // 14: nn.npln.toyohr.v1.FestDecryptionKey
-	(*FestEntry)(nil),             // 15: nn.npln.toyohr.v1.FestEntry
-	(*FestPublishment)(nil),       // 16: nn.npln.toyohr.v1.FestPublishment
-	(*FestTeamPoint)(nil),         // 17: nn.npln.toyohr.v1.FestTeamPoint
-	(*FestTeamRatio)(nil),         // 18: nn.npln.toyohr.v1.FestTeamRatio
-	(*YobisaiResult)(nil),         // 19: nn.npln.toyohr.v1.YobisaiResult
-	(*HonsaiMidtermResult)(nil),   // 20: nn.npln.toyohr.v1.HonsaiMidtermResult
-	(*HonsaiFinalResult)(nil),     // 21: nn.npln.toyohr.v1.HonsaiFinalResult
-	(*OverallResult)(nil),         // 22: nn.npln.toyohr.v1.OverallResult
-	(*FestResult)(nil),            // 23: nn.npln.toyohr.v1.FestResult
-	(*FestTimetable)(nil),         // 24: nn.npln.toyohr.v1.FestTimetable
-	(*FestSchedule)(nil),          // 25: nn.npln.toyohr.v1.FestSchedule
-	(*CoopSchedule_Normal)(nil),   // 26: nn.npln.toyohr.v1.CoopSchedule.Normal
-	(*LeagueSchedule_Slot)(nil),   // 27: nn.npln.toyohr.v1.LeagueSchedule.Slot
-	nil,                           // 28: nn.npln.toyohr.v1.FestSchedule.FestPublishmentsEntry
-	(*common.MapValue)(nil),       // 29: nn.npln.common.MapValue
-	(*timestamppb.Timestamp)(nil), // 30: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 31: google.protobuf.Duration
+	(*RegularSettings)(nil),          // 0: nn.npln.toyohr.v1.RegularSettings
+	(*BankaraSettings)(nil),          // 1: nn.npln.toyohr.v1.BankaraSettings
+	(*XSettings)(nil),                // 2: nn.npln.toyohr.v1.XSettings
+	(*LeagueSettings)(nil),           // 3: nn.npln.toyohr.v1.LeagueSettings
+	(*VsSchedule)(nil),               // 4: nn.npln.toyohr.v1.VsSchedule
+	(*CoopSchedule)(nil),             // 5: nn.npln.toyohr.v1.CoopSchedule
+	(*SeasonSchedule)(nil),           // 6: nn.npln.toyohr.v1.SeasonSchedule
+	(*LeagueSchedule)(nil),           // 7: nn.npln.toyohr.v1.LeagueSchedule
+	(*VsParams)(nil),                 // 8: nn.npln.toyohr.v1.VsParams
+	(*MessageBody)(nil),              // 9: nn.npln.toyohr.v1.MessageBody
+	(*ReceivedMessage)(nil),          // 10: nn.npln.toyohr.v1.ReceivedMessage
+	(*KeepAlive)(nil),                // 11: nn.npln.toyohr.v1.KeepAlive
+	(*Report)(nil),                   // 12: nn.npln.toyohr.v1.Report
+	(*SaveRecord)(nil),               // 13: nn.npln.toyohr.v1.SaveRecord
+	(*FestDecryptionKey)(nil),        // 14: nn.npln.toyohr.v1.FestDecryptionKey
+	(*FestEntry)(nil),                // 15: nn.npln.toyohr.v1.FestEntry
+	(*FestPublishment)(nil),          // 16: nn.npln.toyohr.v1.FestPublishment
+	(*FestTeamPoint)(nil),            // 17: nn.npln.toyohr.v1.FestTeamPoint
+	(*FestTeamRatio)(nil),            // 18: nn.npln.toyohr.v1.FestTeamRatio
+	(*YobisaiResult)(nil),            // 19: nn.npln.toyohr.v1.YobisaiResult
+	(*HonsaiMidtermResult)(nil),      // 20: nn.npln.toyohr.v1.HonsaiMidtermResult
+	(*HonsaiFinalResult)(nil),        // 21: nn.npln.toyohr.v1.HonsaiFinalResult
+	(*OverallResult)(nil),            // 22: nn.npln.toyohr.v1.OverallResult
+	(*FestResult)(nil),               // 23: nn.npln.toyohr.v1.FestResult
+	(*FestTimetable)(nil),            // 24: nn.npln.toyohr.v1.FestTimetable
+	(*FestSchedule)(nil),             // 25: nn.npln.toyohr.v1.FestSchedule
+	(*CoopSchedule_Normal)(nil),      // 26: nn.npln.toyohr.v1.CoopSchedule.Normal
+	(*CoopSchedule_BigRun)(nil),      // 27: nn.npln.toyohr.v1.CoopSchedule.BigRun
+	(*CoopSchedule_TeamContest)(nil), // 28: nn.npln.toyohr.v1.CoopSchedule.TeamContest
+	(*LeagueSchedule_Slot)(nil),      // 29: nn.npln.toyohr.v1.LeagueSchedule.Slot
+	nil,                              // 30: nn.npln.toyohr.v1.FestSchedule.FestPublishmentsEntry
+	(*common.MapValue)(nil),          // 31: nn.npln.common.MapValue
+	(*timestamppb.Timestamp)(nil),    // 32: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),      // 33: google.protobuf.Duration
 }
 var file_proto_toyohr_v1_resources_proto_depIdxs = []int32{
-	29, // 0: nn.npln.toyohr.v1.RegularSettings.attributes:type_name -> nn.npln.common.MapValue
-	29, // 1: nn.npln.toyohr.v1.BankaraSettings.attributes:type_name -> nn.npln.common.MapValue
-	29, // 2: nn.npln.toyohr.v1.XSettings.attributes:type_name -> nn.npln.common.MapValue
-	29, // 3: nn.npln.toyohr.v1.LeagueSettings.field_4:type_name -> nn.npln.common.MapValue
-	29, // 4: nn.npln.toyohr.v1.LeagueSettings.field_5:type_name -> nn.npln.common.MapValue
-	30, // 5: nn.npln.toyohr.v1.VsSchedule.start_time:type_name -> google.protobuf.Timestamp
-	30, // 6: nn.npln.toyohr.v1.VsSchedule.end_time:type_name -> google.protobuf.Timestamp
+	31, // 0: nn.npln.toyohr.v1.RegularSettings.attributes:type_name -> nn.npln.common.MapValue
+	31, // 1: nn.npln.toyohr.v1.BankaraSettings.attributes:type_name -> nn.npln.common.MapValue
+	31, // 2: nn.npln.toyohr.v1.XSettings.attributes:type_name -> nn.npln.common.MapValue
+	31, // 3: nn.npln.toyohr.v1.LeagueSettings.field_4:type_name -> nn.npln.common.MapValue
+	31, // 4: nn.npln.toyohr.v1.LeagueSettings.field_5:type_name -> nn.npln.common.MapValue
+	32, // 5: nn.npln.toyohr.v1.VsSchedule.start_time:type_name -> google.protobuf.Timestamp
+	32, // 6: nn.npln.toyohr.v1.VsSchedule.end_time:type_name -> google.protobuf.Timestamp
 	0,  // 7: nn.npln.toyohr.v1.VsSchedule.regular_settings:type_name -> nn.npln.toyohr.v1.RegularSettings
 	1,  // 8: nn.npln.toyohr.v1.VsSchedule.bankara_settings:type_name -> nn.npln.toyohr.v1.BankaraSettings
 	2,  // 9: nn.npln.toyohr.v1.VsSchedule.x_settings:type_name -> nn.npln.toyohr.v1.XSettings
 	3,  // 10: nn.npln.toyohr.v1.VsSchedule.league_settings:type_name -> nn.npln.toyohr.v1.LeagueSettings
-	30, // 11: nn.npln.toyohr.v1.CoopSchedule.start_time:type_name -> google.protobuf.Timestamp
-	30, // 12: nn.npln.toyohr.v1.CoopSchedule.end_time:type_name -> google.protobuf.Timestamp
+	32, // 11: nn.npln.toyohr.v1.CoopSchedule.start_time:type_name -> google.protobuf.Timestamp
+	32, // 12: nn.npln.toyohr.v1.CoopSchedule.end_time:type_name -> google.protobuf.Timestamp
 	26, // 13: nn.npln.toyohr.v1.CoopSchedule.normal:type_name -> nn.npln.toyohr.v1.CoopSchedule.Normal
-	30, // 14: nn.npln.toyohr.v1.CoopSchedule.timestamp:type_name -> google.protobuf.Timestamp
-	30, // 15: nn.npln.toyohr.v1.SeasonSchedule.start_time:type_name -> google.protobuf.Timestamp
-	30, // 16: nn.npln.toyohr.v1.SeasonSchedule.end_time:type_name -> google.protobuf.Timestamp
-	29, // 17: nn.npln.toyohr.v1.SeasonSchedule.attributes:type_name -> nn.npln.common.MapValue
-	29, // 18: nn.npln.toyohr.v1.LeagueSchedule.attributes:type_name -> nn.npln.common.MapValue
-	30, // 19: nn.npln.toyohr.v1.LeagueSchedule.timestamp:type_name -> google.protobuf.Timestamp
-	27, // 20: nn.npln.toyohr.v1.LeagueSchedule.slots:type_name -> nn.npln.toyohr.v1.LeagueSchedule.Slot
-	30, // 21: nn.npln.toyohr.v1.LeagueSchedule.start_time:type_name -> google.protobuf.Timestamp
-	30, // 22: nn.npln.toyohr.v1.LeagueSchedule.end_time:type_name -> google.protobuf.Timestamp
-	30, // 23: nn.npln.toyohr.v1.VsParams.timestamp_1:type_name -> google.protobuf.Timestamp
-	30, // 24: nn.npln.toyohr.v1.VsParams.timestamp_2:type_name -> google.protobuf.Timestamp
-	29, // 25: nn.npln.toyohr.v1.VsParams.attributes:type_name -> nn.npln.common.MapValue
-	29, // 26: nn.npln.toyohr.v1.MessageBody.fields:type_name -> nn.npln.common.MapValue
-	9,  // 27: nn.npln.toyohr.v1.ReceivedMessage.message_body:type_name -> nn.npln.toyohr.v1.MessageBody
-	30, // 28: nn.npln.toyohr.v1.ReceivedMessage.send_time:type_name -> google.protobuf.Timestamp
-	31, // 29: nn.npln.toyohr.v1.KeepAlive.idle_timeout:type_name -> google.protobuf.Duration
-	30, // 30: nn.npln.toyohr.v1.Report.create_time:type_name -> google.protobuf.Timestamp
-	29, // 31: nn.npln.toyohr.v1.Report.context:type_name -> nn.npln.common.MapValue
-	29, // 32: nn.npln.toyohr.v1.SaveRecord.save_data:type_name -> nn.npln.common.MapValue
-	30, // 33: nn.npln.toyohr.v1.SaveRecord.create_time:type_name -> google.protobuf.Timestamp
-	30, // 34: nn.npln.toyohr.v1.SaveRecord.update_time:type_name -> google.protobuf.Timestamp
-	30, // 35: nn.npln.toyohr.v1.FestPublishment.start_time:type_name -> google.protobuf.Timestamp
-	30, // 36: nn.npln.toyohr.v1.FestPublishment.end_time:type_name -> google.protobuf.Timestamp
-	18, // 37: nn.npln.toyohr.v1.YobisaiResult.team_ratios:type_name -> nn.npln.toyohr.v1.FestTeamRatio
-	18, // 38: nn.npln.toyohr.v1.HonsaiMidtermResult.team_ratios:type_name -> nn.npln.toyohr.v1.FestTeamRatio
-	18, // 39: nn.npln.toyohr.v1.HonsaiFinalResult.team_ratios1:type_name -> nn.npln.toyohr.v1.FestTeamRatio
-	18, // 40: nn.npln.toyohr.v1.HonsaiFinalResult.team_ratios2:type_name -> nn.npln.toyohr.v1.FestTeamRatio
-	18, // 41: nn.npln.toyohr.v1.HonsaiFinalResult.team_ratios3:type_name -> nn.npln.toyohr.v1.FestTeamRatio
-	17, // 42: nn.npln.toyohr.v1.OverallResult.points:type_name -> nn.npln.toyohr.v1.FestTeamPoint
-	29, // 43: nn.npln.toyohr.v1.OverallResult.weights:type_name -> nn.npln.common.MapValue
-	19, // 44: nn.npln.toyohr.v1.FestResult.yobisai:type_name -> nn.npln.toyohr.v1.YobisaiResult
-	20, // 45: nn.npln.toyohr.v1.FestResult.honsai_midterm:type_name -> nn.npln.toyohr.v1.HonsaiMidtermResult
-	21, // 46: nn.npln.toyohr.v1.FestResult.honsai_final:type_name -> nn.npln.toyohr.v1.HonsaiFinalResult
-	22, // 47: nn.npln.toyohr.v1.FestResult.overall:type_name -> nn.npln.toyohr.v1.OverallResult
-	30, // 48: nn.npln.toyohr.v1.FestTimetable.open_time:type_name -> google.protobuf.Timestamp
-	30, // 49: nn.npln.toyohr.v1.FestTimetable.start_time:type_name -> google.protobuf.Timestamp
-	30, // 50: nn.npln.toyohr.v1.FestTimetable.mid_time:type_name -> google.protobuf.Timestamp
-	30, // 51: nn.npln.toyohr.v1.FestTimetable.end_time:type_name -> google.protobuf.Timestamp
-	30, // 52: nn.npln.toyohr.v1.FestTimetable.close_time:type_name -> google.protobuf.Timestamp
-	24, // 53: nn.npln.toyohr.v1.FestSchedule.timetable:type_name -> nn.npln.toyohr.v1.FestTimetable
-	28, // 54: nn.npln.toyohr.v1.FestSchedule.fest_publishments:type_name -> nn.npln.toyohr.v1.FestSchedule.FestPublishmentsEntry
-	29, // 55: nn.npln.toyohr.v1.FestSchedule.attributes:type_name -> nn.npln.common.MapValue
-	29, // 56: nn.npln.toyohr.v1.CoopSchedule.Normal.attributes:type_name -> nn.npln.common.MapValue
-	30, // 57: nn.npln.toyohr.v1.LeagueSchedule.Slot.start_time:type_name -> google.protobuf.Timestamp
-	30, // 58: nn.npln.toyohr.v1.LeagueSchedule.Slot.end_time:type_name -> google.protobuf.Timestamp
-	16, // 59: nn.npln.toyohr.v1.FestSchedule.FestPublishmentsEntry.value:type_name -> nn.npln.toyohr.v1.FestPublishment
-	60, // [60:60] is the sub-list for method output_type
-	60, // [60:60] is the sub-list for method input_type
-	60, // [60:60] is the sub-list for extension type_name
-	60, // [60:60] is the sub-list for extension extendee
-	0,  // [0:60] is the sub-list for field type_name
+	27, // 14: nn.npln.toyohr.v1.CoopSchedule.big_run:type_name -> nn.npln.toyohr.v1.CoopSchedule.BigRun
+	28, // 15: nn.npln.toyohr.v1.CoopSchedule.team_contest:type_name -> nn.npln.toyohr.v1.CoopSchedule.TeamContest
+	32, // 16: nn.npln.toyohr.v1.CoopSchedule.timestamp:type_name -> google.protobuf.Timestamp
+	32, // 17: nn.npln.toyohr.v1.SeasonSchedule.start_time:type_name -> google.protobuf.Timestamp
+	32, // 18: nn.npln.toyohr.v1.SeasonSchedule.end_time:type_name -> google.protobuf.Timestamp
+	31, // 19: nn.npln.toyohr.v1.SeasonSchedule.attributes:type_name -> nn.npln.common.MapValue
+	31, // 20: nn.npln.toyohr.v1.LeagueSchedule.attributes:type_name -> nn.npln.common.MapValue
+	32, // 21: nn.npln.toyohr.v1.LeagueSchedule.timestamp:type_name -> google.protobuf.Timestamp
+	29, // 22: nn.npln.toyohr.v1.LeagueSchedule.slots:type_name -> nn.npln.toyohr.v1.LeagueSchedule.Slot
+	32, // 23: nn.npln.toyohr.v1.LeagueSchedule.start_time:type_name -> google.protobuf.Timestamp
+	32, // 24: nn.npln.toyohr.v1.LeagueSchedule.end_time:type_name -> google.protobuf.Timestamp
+	32, // 25: nn.npln.toyohr.v1.VsParams.timestamp_1:type_name -> google.protobuf.Timestamp
+	32, // 26: nn.npln.toyohr.v1.VsParams.timestamp_2:type_name -> google.protobuf.Timestamp
+	31, // 27: nn.npln.toyohr.v1.VsParams.attributes:type_name -> nn.npln.common.MapValue
+	31, // 28: nn.npln.toyohr.v1.MessageBody.fields:type_name -> nn.npln.common.MapValue
+	9,  // 29: nn.npln.toyohr.v1.ReceivedMessage.message_body:type_name -> nn.npln.toyohr.v1.MessageBody
+	32, // 30: nn.npln.toyohr.v1.ReceivedMessage.send_time:type_name -> google.protobuf.Timestamp
+	33, // 31: nn.npln.toyohr.v1.KeepAlive.idle_timeout:type_name -> google.protobuf.Duration
+	32, // 32: nn.npln.toyohr.v1.Report.create_time:type_name -> google.protobuf.Timestamp
+	31, // 33: nn.npln.toyohr.v1.Report.context:type_name -> nn.npln.common.MapValue
+	31, // 34: nn.npln.toyohr.v1.SaveRecord.save_data:type_name -> nn.npln.common.MapValue
+	32, // 35: nn.npln.toyohr.v1.SaveRecord.create_time:type_name -> google.protobuf.Timestamp
+	32, // 36: nn.npln.toyohr.v1.SaveRecord.update_time:type_name -> google.protobuf.Timestamp
+	32, // 37: nn.npln.toyohr.v1.FestPublishment.start_time:type_name -> google.protobuf.Timestamp
+	32, // 38: nn.npln.toyohr.v1.FestPublishment.end_time:type_name -> google.protobuf.Timestamp
+	18, // 39: nn.npln.toyohr.v1.YobisaiResult.team_ratios:type_name -> nn.npln.toyohr.v1.FestTeamRatio
+	18, // 40: nn.npln.toyohr.v1.HonsaiMidtermResult.team_ratios:type_name -> nn.npln.toyohr.v1.FestTeamRatio
+	18, // 41: nn.npln.toyohr.v1.HonsaiFinalResult.team_ratios1:type_name -> nn.npln.toyohr.v1.FestTeamRatio
+	18, // 42: nn.npln.toyohr.v1.HonsaiFinalResult.team_ratios2:type_name -> nn.npln.toyohr.v1.FestTeamRatio
+	18, // 43: nn.npln.toyohr.v1.HonsaiFinalResult.team_ratios3:type_name -> nn.npln.toyohr.v1.FestTeamRatio
+	17, // 44: nn.npln.toyohr.v1.OverallResult.points:type_name -> nn.npln.toyohr.v1.FestTeamPoint
+	31, // 45: nn.npln.toyohr.v1.OverallResult.weights:type_name -> nn.npln.common.MapValue
+	19, // 46: nn.npln.toyohr.v1.FestResult.yobisai:type_name -> nn.npln.toyohr.v1.YobisaiResult
+	20, // 47: nn.npln.toyohr.v1.FestResult.honsai_midterm:type_name -> nn.npln.toyohr.v1.HonsaiMidtermResult
+	21, // 48: nn.npln.toyohr.v1.FestResult.honsai_final:type_name -> nn.npln.toyohr.v1.HonsaiFinalResult
+	22, // 49: nn.npln.toyohr.v1.FestResult.overall:type_name -> nn.npln.toyohr.v1.OverallResult
+	32, // 50: nn.npln.toyohr.v1.FestTimetable.open_time:type_name -> google.protobuf.Timestamp
+	32, // 51: nn.npln.toyohr.v1.FestTimetable.start_time:type_name -> google.protobuf.Timestamp
+	32, // 52: nn.npln.toyohr.v1.FestTimetable.mid_time:type_name -> google.protobuf.Timestamp
+	32, // 53: nn.npln.toyohr.v1.FestTimetable.end_time:type_name -> google.protobuf.Timestamp
+	32, // 54: nn.npln.toyohr.v1.FestTimetable.close_time:type_name -> google.protobuf.Timestamp
+	24, // 55: nn.npln.toyohr.v1.FestSchedule.timetable:type_name -> nn.npln.toyohr.v1.FestTimetable
+	30, // 56: nn.npln.toyohr.v1.FestSchedule.fest_publishments:type_name -> nn.npln.toyohr.v1.FestSchedule.FestPublishmentsEntry
+	31, // 57: nn.npln.toyohr.v1.FestSchedule.attributes:type_name -> nn.npln.common.MapValue
+	31, // 58: nn.npln.toyohr.v1.CoopSchedule.Normal.attributes:type_name -> nn.npln.common.MapValue
+	31, // 59: nn.npln.toyohr.v1.CoopSchedule.BigRun.attributes:type_name -> nn.npln.common.MapValue
+	31, // 60: nn.npln.toyohr.v1.CoopSchedule.TeamContest.attributes:type_name -> nn.npln.common.MapValue
+	32, // 61: nn.npln.toyohr.v1.LeagueSchedule.Slot.start_time:type_name -> google.protobuf.Timestamp
+	32, // 62: nn.npln.toyohr.v1.LeagueSchedule.Slot.end_time:type_name -> google.protobuf.Timestamp
+	16, // 63: nn.npln.toyohr.v1.FestSchedule.FestPublishmentsEntry.value:type_name -> nn.npln.toyohr.v1.FestPublishment
+	64, // [64:64] is the sub-list for method output_type
+	64, // [64:64] is the sub-list for method input_type
+	64, // [64:64] is the sub-list for extension type_name
+	64, // [64:64] is the sub-list for extension extendee
+	0,  // [0:64] is the sub-list for field type_name
 }
 
 func init() { file_proto_toyohr_v1_resources_proto_init() }
@@ -2406,7 +2665,7 @@ func file_proto_toyohr_v1_resources_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_toyohr_v1_resources_proto_rawDesc), len(file_proto_toyohr_v1_resources_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   29,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

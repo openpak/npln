@@ -19,7 +19,8 @@ Default window: from two hours ago (the running slot) to 48 h ahead. `400` on a 
       {"kind": "bankara_open",   "rule": 4, "rule_name": "clam_blitz",  "stages": [..]},
       {"kind": "x",              "rule": 1, "rule_name": "splat_zones", "stages": [..]},
       {"kind": "league",         "rule": 3, "rule_name": "rainmaker",   "stages": [..]}]}],
-  "coop":   [{"start","end","shift_id","stage","boss","kuma_weapon","main_weapons"}],
+  "coop":   [{"kind","id","title","start","end","shift_id","stage","boss","kuma_weapon","main_weapons","gold_border","silver_border","bronze_border"}],
+  "challenges": [{"id","title","event_type_id","rule","rule_name","stages","start","end","slots":[{"start","end"}]}],
   "season": [{"start","end"}]
 }
 ```
@@ -28,7 +29,9 @@ Default window: from two hours ago (the running slot) to 48 h ahead. `400` on a 
   2 tower control, 3 rainmaker, 4 clam blitz. Ranked rules per slot come from `RankedRules`, the
   same function the gRPC service uses.
 - `stages` are the game's numeric stage ids; the site owns the id -> name/image table.
+- `coop.kind` is `normal`, `big_run`, or `eggstra_work`. `big_run` and `eggstra_work` carry `id`, `title`, and event-specific metadata (`gold_border`/`silver_border`/`bronze_border` on `big_run`); overlapping `normal` shifts are trimmed around `big_run` windows so list 1 matches `SelectCoopSchedules`.
 - `coop.main_weapons` -1 = random, `kuma_weapon` -1 = random Grizzco weapon.
+- `challenges` carries upcoming/live Challenge (`LeagueSchedule`) events overlapping the requested window.
 - The rotation is OpenPak-generated (not Nintendo's real rotation), renewed in memory hourly and
   rewritten to disk when it runs within 7 days of its end. `valid_until` is the end of the last slot.
 - Normalised mapping for the site: `Rotation.slots[i] = {start, end, modes[]}`; `kind` maps to
@@ -46,8 +49,18 @@ Default window: from two hours ago (the running slot) to 48 h ahead. `400` on a 
 `state`: `scheduled` (before open, not served to consoles) | `announced` (open..start) | `live`
 (start..end) | `final` (end..close) | `closed`. Empty `fests` when none is defined.
 
-## Internal Splatfest management endpoints (`NPLN_FEST_ADMIN_KEY`)
+## `GET /api/v1/events.json`
 
-When `NPLN_FEST_ADMIN_KEY` is set, the same internal listener also serves `POST /internal/v1/fests/validate`,
-`PUT /internal/v1/fests`, `DELETE /internal/v1/fests/{id}`, and `GET /internal/v1/fests/{id}/participants`
-(authenticated via `X-Internal-Key`; `404` when unset). See [splatfest.md](splatfest.md).
+Returns all configured Big Run, Eggstra Work, and Challenge definitions together with computed `phase` (`scheduled | live | results | closed`), shift/match totals, participant counts, and top recorded score:
+
+```json
+{"game": "s3", "big_runs": [...], "eggstra_works": [...], "challenges": [...]}
+```
+
+Empty arrays when none are configured.
+
+## Internal Splatfest & event management endpoints (`NPLN_FEST_ADMIN_KEY`)
+
+When `NPLN_FEST_ADMIN_KEY` is set, the same internal listener also serves (authenticated via `X-Internal-Key`; `404` when unset):
+- Splatfests: `POST /internal/v1/fests/validate`, `PUT /internal/v1/fests`, `DELETE /internal/v1/fests/{id}`, `GET /internal/v1/fests/{id}/participants` ([splatfest.md](splatfest.md)).
+- Live events: `POST /internal/v1/events/validate`, `PUT /internal/v1/events`, `DELETE /internal/v1/events/{kind}/{id}`, `GET /internal/v1/events/{kind}/{id}/participants` (`Cache-Control: no-store`). See [events.md](events.md).

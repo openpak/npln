@@ -75,6 +75,10 @@ message CoopSchedule {
 
   Normal normal = 6;
 
+  BigRun big_run = 7;
+
+  TeamContest team_contest = 8;
+
   string shift_id = 9;
 
   google.protobuf.Timestamp timestamp = 10;
@@ -93,6 +97,44 @@ message CoopSchedule {
     int32 reward_gear_id = 6;
 
     nn.npln.common.MapValue attributes = 7;
+  }
+
+  message BigRun {
+    int32 unk1 = 1;
+
+    int32 stage = 2;
+
+    string boss = 3;
+
+    repeated int64 main_weapons = 4 [packed = true];
+
+    int32 kuma_weapon = 5;
+
+    string reward_type = 6;
+
+    int32 reward_gear_id = 7;
+
+    repeated int64 rewards = 8 [packed = true];
+
+    nn.npln.common.MapValue attributes = 9;
+  }
+
+  message TeamContest {
+    int32 unk1 = 1;
+
+    int32 stage = 2;
+
+    string boss = 3;
+
+    repeated int64 main_weapons = 4 [packed = true];
+
+    int32 kuma_weapon = 5;
+
+    repeated int64 unk6 = 6 [packed = true];
+
+    repeated int64 rewards = 7 [packed = true];
+
+    nn.npln.common.MapValue attributes = 8;
   }
 }
 

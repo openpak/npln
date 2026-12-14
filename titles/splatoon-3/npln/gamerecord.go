@@ -1,27 +1,93 @@
 package npln
 
-// gamerecord — nn.npln.toyohr.v1.GameRecord/InitializeAttributes: a new player's coop or VS
-// attribute document. The lobby reads services/GameRecord/users/<id>/{Coop,Vs}UserAttribute/Data;
-// a missing one makes the game ask for its initial attributes here, then read the document again.
-// The game parses only `attributes` and every key in it is optional (docs/provenance.md), so a new
-// player starts at zero; the same map is written into the ugcstore so the read that follows finds it.
+// gamerecord — nn.npln.toyohr.v1.GameRecord: player Co-op/VS attribute initialization plus
+// Challenge tag lifecycle (InitializeTag / GetTag / SelectTags).
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"log"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/openpak/npln/internal/blob"
 	commonpb "github.com/openpak/npln/proto/common"
 	toyohrpb "github.com/openpak/npln/proto/toyohr/v1"
 	ugcpb "github.com/openpak/npln/proto/ugcstore/v1"
 )
 
+type leagueTagRec struct {
+	Name           string    `json:"name"`
+	Users          []string  `json:"users"`
+	LeagueSchedule string    `json:"league_schedule"`
+	GameRule       int32     `json:"game_rule"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
 type gameRecord struct {
 	toyohrpb.UnimplementedGameRecordServer
-	ugc *ugcStore
+	ugc       *ugcStore
+	mu        sync.Mutex
+	tagFile   string
+	tags      map[string]leagueTagRec
+	tagsReady bool
+}
+
+func newGameRecord(ugc *ugcStore) *gameRecord {
+	rot := envOr("NPLN_ROTATION", "rotation.json")
+	return &gameRecord{
+		ugc:     ugc,
+		tagFile: filepath.Join(filepath.Dir(rot), "leaguetags.json"),
+		tags:    map[string]leagueTagRec{},
+	}
+}
+
+func (g *gameRecord) initTagsLocked() {
+	if g.tagsReady {
+		return
+	}
+	g.tagsReady = true
+	var b []byte
+	var err error
+	if db := blob.Default(); db != nil {
+		var ok bool
+		b, ok, err = db.Get("league_tags", "all")
+		if err == nil && !ok {
+			if b, err = os.ReadFile(g.tagFile); err == nil {
+				_, err = db.Import("league_tags", "all", b)
+			}
+		}
+	} else {
+		b, err = os.ReadFile(g.tagFile)
+	}
+	if err == nil {
+		_ = json.Unmarshal(b, &g.tags)
+	}
+	if g.tags == nil {
+		g.tags = map[string]leagueTagRec{}
+	}
+}
+
+func (g *gameRecord) saveTagsLocked() error {
+	b, err := json.MarshalIndent(g.tags, "", " ")
+	if err != nil {
+		return err
+	}
+	if db := blob.Default(); db != nil {
+		return db.Put("league_tags", "all", b)
+	}
+	return writeAtomicFile(g.tagFile, b, ".leaguetags-*.tmp", nil)
 }
 
 func (g *gameRecord) InitializeAttributes(ctx context.Context, req *toyohrpb.InitializeAttributesRequest) (*toyohrpb.InitializeAttributesResponse, error) {
@@ -51,6 +117,121 @@ func (g *gameRecord) InitializeAttributes(ctx context.Context, req *toyohrpb.Ini
 	g.ugc.put(path, attrs)
 	log.Printf("[GameRecord] InitializeAttributes %s -> new player's %s", req.GetInitializeType(), kind)
 	return &toyohrpb.InitializeAttributesResponse{Attributes: attrs, Document: Tenant + ugcDocsPart + path}, nil
+}
+
+func (g *gameRecord) InitializeTag(ctx context.Context, req *toyohrpb.InitializeTagRequest) (*toyohrpb.InitializeTagResponse, error) {
+	uid := callerUID(ctx)
+	if uid == "" {
+		return nil, status.Error(codes.Unauthenticated, "no bearer token for this call")
+	}
+	users := make([]string, 0, len(req.GetUsers())+1)
+	seen := map[string]bool{}
+	for _, u := range req.GetUsers() {
+		id := lastSeg(u)
+		if id != "" && !seen[id] {
+			seen[id] = true
+			users = append(users, id)
+		}
+	}
+	if len(users) == 0 {
+		users = append(users, uid)
+	}
+	sort.Strings(users)
+	keySrc := req.GetLeagueSchedule() + "|" + string(rune('0'+req.GetGameRule())) + "|" + joinComma(users)
+	sum := sha256.Sum256([]byte(keySrc))
+	tagID := "tag-" + hex.EncodeToString(sum[:8])
+	tagName := tenantFromCtx(ctx) + "/tags/" + tagID
+
+	g.mu.Lock()
+	g.initTagsLocked()
+	if _, ok := g.tags[tagID]; !ok {
+		g.tags[tagID] = leagueTagRec{
+			Name:           tagName,
+			Users:          users,
+			LeagueSchedule: req.GetLeagueSchedule(),
+			GameRule:       req.GetGameRule(),
+			CreatedAt:      time.Now().UTC(),
+		}
+		if err := g.saveTagsLocked(); err != nil {
+			g.mu.Unlock()
+			return nil, status.Error(codes.Internal, "tag not saved")
+		}
+	}
+	g.mu.Unlock()
+	log.Printf("[GameRecord] InitializeTag users=%d rule=%d -> %s", len(users), req.GetGameRule(), tagID)
+	return &toyohrpb.InitializeTagResponse{}, nil
+}
+
+func (g *gameRecord) GetTag(ctx context.Context, req *toyohrpb.GetTagRequest) (*toyohrpb.GetTagResponse, error) {
+	if callerUID(ctx) == "" {
+		return nil, status.Error(codes.Unauthenticated, "no bearer token for this call")
+	}
+	tagID := lastSeg(req.GetName())
+	if tagID == "" {
+		return nil, status.Error(codes.InvalidArgument, "missing tag name")
+	}
+	g.mu.Lock()
+	g.initTagsLocked()
+	_, ok := g.tags[tagID]
+	g.mu.Unlock()
+	if !ok {
+		_ = grpc.SendHeader(ctx, metadata.Pairs("content-length", "0"))
+		return nil, notFound("Tag", req.GetName())
+	}
+	return &toyohrpb.GetTagResponse{}, nil
+}
+
+func (g *gameRecord) SelectTags(ctx context.Context, _ *toyohrpb.SelectTagsRequest) (*toyohrpb.SelectTagsResponse, error) {
+	if callerUID(ctx) == "" {
+		return nil, status.Error(codes.Unauthenticated, "no bearer token for this call")
+	}
+	return &toyohrpb.SelectTagsResponse{}, nil
+}
+
+func (g *gameRecord) eraseUsers(set map[string]bool) (int, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.initTagsLocked()
+	removed := 0
+	for id, rec := range g.tags {
+		var keep []string
+		changed := false
+		for _, u := range rec.Users {
+			if set[u] {
+				changed = true
+			} else {
+				keep = append(keep, u)
+			}
+		}
+		if !changed {
+			continue
+		}
+		removed++
+		if len(keep) == 0 {
+			delete(g.tags, id)
+		} else {
+			rec.Users = keep
+			g.tags[id] = rec
+		}
+	}
+	if removed == 0 {
+		return 0, nil
+	}
+	if err := g.saveTagsLocked(); err != nil {
+		return 0, err
+	}
+	return removed, nil
+}
+
+func joinComma(xs []string) string {
+	if len(xs) == 0 {
+		return ""
+	}
+	out := xs[0]
+	for _, x := range xs[1:] {
+		out += "," + x
+	}
+	return out
 }
 
 // put stores a document the server itself creates (not a player's commit).

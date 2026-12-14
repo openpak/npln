@@ -90,6 +90,42 @@ message InitializeAttributesResponse {
   string document = 2;
 }
 
+message InitializeTagRequest {
+  string tenant = 1;
+
+  repeated string users = 2;
+
+  string league_schedule = 3;
+
+  int32 game_rule = 4;
+}
+
+message InitializeTagResponse {}
+
+message GetTagRequest {
+  string name = 1;
+}
+
+message GetTagResponse {}
+
+message SelectTagsRequest {
+  string tenant = 1;
+
+  string user = 2;
+
+  int32 page_size = 3;
+
+  string page_token = 4;
+}
+
+message SelectTagsResponse {}
+
 service GameRecord {
   rpc InitializeAttributes ( InitializeAttributesRequest ) returns ( InitializeAttributesResponse );
+
+  rpc InitializeTag ( InitializeTagRequest ) returns ( InitializeTagResponse );
+
+  rpc GetTag ( GetTagRequest ) returns ( GetTagResponse );
+
+  rpc SelectTags ( SelectTagsRequest ) returns ( SelectTagsResponse );
 }

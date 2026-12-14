@@ -5,13 +5,16 @@ transport family as [`stardew-valley`](../stardew-valley), a much larger service
 less of it observed.
 
 It starts, terminates TLS on the Splatoon 3 NPLN tenant port, and answers
-`nn.npln.auth.v1.Auth`, `nn.npln.friends.v1.Friends`, `nn.npln.friends.v1.PresenceService` and
-`nn.npln.toyohr.v1.Schedule`, logging every other method as `UNIMPLEMENTED`. Matchmaking, game sessions, gamesync and the rest of the
-`toyohr` services are not implemented.
+`nn.npln.auth.v1.Auth`, `nn.npln.friends.v1.Friends`, `nn.npln.friends.v1.PresenceService`,
+`nn.npln.toyohr.v1.Schedule` (Normal VS, Co-op Big Run & Eggstra Work, Challenges `LeagueSchedule`, Seasons),
+`nn.npln.toyohr.v1.FestService`, `nn.npln.toyohr.v1.GameRecord` (including Challenge tag RPCs),
+`nn.npln.toyohr.v1.CoopScenario`, `nn.npln.ugcstore.v1.Ugcstore`, `CloudSave`, `UserScreening`, `LobbyMessaging`,
+`Locker`, and `Canola`, logging any remaining method as `UNIMPLEMENTED`. Matchmaking, game sessions, gamesync, and `Referee` verdict dispatch are handled by the shared Stardew/Pia layer; other unimplemented `toyohr` RPCs are logged.
 
 What the title actually requires is now documented rather than guessed:
 [`docs/design.md`](docs/design.md) is the plan, [`docs/provenance.md`](docs/provenance.md) is the
-fact ledger with a source for every claim, and [`docs/evidence-needed.md`](docs/evidence-needed.md)
+fact ledger with a source for every claim, [`docs/splatfest.md`](docs/splatfest.md) documents Splatfests,
+[`docs/events.md`](docs/events.md) documents Big Run, Eggstra Work, Challenges, `CoopScenario`, and Challenge tags, and [`docs/evidence-needed.md`](docs/evidence-needed.md)
 is what still has to be found out by running something. Two things outside this repository block
 the title: the pre-gRPC REST bootstrap is `nx-baas`'s and is currently wrong for Splatoon 3 in four
 identified ways, and the stage rotation has to be generated or captured because it cannot be
@@ -41,6 +44,9 @@ your own file if you hold a real one.
 | `NPLN_FRIENDS_CHUNK_BYTES` | byte budget for one friend-list stream message, default 4096. The whole graph in one message is a measured crash |
 | `REWARDS_EVENTS_URL` / `REWARDS_EVENTS_KEY[_FILE]` | rewards events API; with both set, online sessions (3 minutes together in a room, `REWARDS_SESSION_MIN`) count as `turf_sessions.s3` |
 | `NPLN_ROTATION` | rotation file, default `rotation.json` |
+| `NPLN_EVENTS_FILE` | Big Run / Eggstra Work / Challenge fallback JSON file when Postgres is unset (default `events.json` next to `NPLN_ROTATION`) |
+| `NPLN_EVENT_TALLIES` | live event verdict/participant tally fallback JSON file when Postgres is unset (default `eventtallies.json` next to `NPLN_EVENTS_FILE`) |
+| `NPLN_FEST_ADMIN_KEY` | shared secret (`X-Internal-Key`) enabling `/internal/v1/fests/*` and `/internal/v1/events/*` management routes on `HEALTH_LISTEN` |
 
 Auth flow: the game sends its BAAS id_token; the `openpak` claim inside it was signed by nx-baas. This
 server POSTs that claim to `/internal/switch/identity`, gets back `{pid, baas_user_id, nickname,

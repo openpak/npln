@@ -11,6 +11,12 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.18.0 — 2026-12-14
+- **Splatoon 3 Big Run, Eggstra Work, and Challenges** (`proto/toyohr/v1/`, `titles/stardew-valley/npln/referee.go`, `titles/splatoon-3/`):
+  - Added `CoopSchedule.BigRun` (`7`) and `CoopSchedule.TeamContest` (`8`, complete fields `1..8`), `CoopScenario` service (`RegisterDocument`, `ResolveCoopScenarioCode`), and `GameRecord` Challenge tag RPCs (`InitializeTag`, `GetTag`, `SelectTags`).
+  - Added persistent event definitions (`BigRunDef`, `EggstraWorkDef`, `ChallengeDef`) in `npln.blobs` (`events` / `events.json`), schedule merging (`SelectCoopSchedules`, `SelectLeagueSchedules`), Co-op/Challenge referee verdict tallies (`eventtallies`), Rewards emissions (`s3_big_run_shifts`, `s3_eggstra_work_shifts`, `s3_challenge_matches`), and account erasure across tallies, scenario codes, and league tags.
+  - Extended `GET /api/v1/schedule.json` (`coop[].kind`, `challenges`), added `GET /api/v1/events.json`, and exposed `NPLN_FEST_ADMIN_KEY`-gated `/internal/v1/events/{validate,,{kind}/{id},{kind}/{id}/participants}`.
+
 ## v0.17.0 — 2026-12-14
 - **Splatoon 3 Splatfest results, decryption keys, Rewards & participant export** (`titles/stardew-valley/npln/`, `titles/splatoon-3/`):
   - Added asynchronous `Options.OnRefereeVerdict` callback + `BaasOf(uid)` on the shared session/referee layer and wired Splatoon 3 finished match verdicts (`status == 1`) into persistent `festtallies` (`npln.blobs` / `festtallies.json`, deduplicated by `request_id`).

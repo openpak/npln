@@ -537,6 +537,7 @@ func NewServer(creds credentials.TransportCredentials, rot *atomic.Pointer[rotat
 		Rewards: s3Rewards, RewardsMetric: "turf_sessions.s3",
 		OnRefereeVerdict: func(_ string, reqID string, v *commonpb.MapValue) {
 			Fests.RecordMatch(v.GetFields()["fest_id"].GetStringValue(), reqID, v, s3Rewards, stardew.BaasOf)
+			Events.RecordVerdict(reqID, v, s3Rewards, stardew.BaasOf)
 		},
 	})
 	// The toyohr services the game calls on its way to the lobby, and the maintenance feed.
@@ -553,7 +554,16 @@ func NewServer(creds credentials.TransportCredentials, rot *atomic.Pointer[rotat
 	ugcStores.list = append(ugcStores.list, ugc)
 	ugcStores.Unlock()
 	s.RegisterService(withRawUnary(ugcpb.Ugcstore_ServiceDesc, map[string]rawHandler{"GetDocument": ugc.getDocument}), ugc)
-	toyohrpb.RegisterGameRecordServer(s, &gameRecord{ugc: ugc})
+	gr := newGameRecord(ugc)
+	gameRecords.Lock()
+	gameRecords.list = append(gameRecords.list, gr)
+	gameRecords.Unlock()
+	toyohrpb.RegisterGameRecordServer(s, gr)
+	cs := newCoopScenarioServer(ugc)
+	coopScenarios.Lock()
+	coopScenarios.list = append(coopScenarios.list, cs)
+	coopScenarios.Unlock()
+	toyohrpb.RegisterCoopScenarioServer(s, cs)
 	if rot != nil && rot.Load() != nil {
 		toyohrpb.RegisterScheduleServer(s, &scheduleServer{cur: rot})
 	} else {

@@ -52,14 +52,20 @@ func (g *gamesyncServer) refereeKickoff(gsid string) {
 	}
 }
 
-// refereeFields is the versus verdict's field inventory (a Turf War verdict as Nintendo sends it).
+// refereeFields is the versus, co-op and challenge verdict's field inventory (as Nintendo sends it).
 var refereeFields = map[string]bool{
-	"bankara_open_schedule_id": true, "color_pattern": true, "est_mmr_team1": true,
-	"est_mmr_team2": true, "est_mmr_team3": true, "event_parameter": true, "fest_id": true,
-	"fest_region": true, "fest_resource_id": true, "game_mode": true, "game_rule": true,
-	"league_part_id": true, "mm_region": true, "mode": true, "parent_npln_user_id": true,
-	"personal_result": true, "request_id": true, "season_id": true, "stage": true, "status": true,
-	"team_result": true, "teams": true, "tournament_id": true, "trace_id": true, "users": true,
+	"bankara_open_schedule_id": true, "boss_id": true, "color_pattern": true, "competition_type": true,
+	"coop_mode": true, "danger_rate": true, "est_mmr_team1": true, "est_mmr_team2": true,
+	"est_mmr_team3": true, "event_detail": true, "event_parameter": true, "event_type": true,
+	"event_type_id": true, "fest_id": true, "fest_region": true, "fest_resource_id": true,
+	"game_mode": true, "game_rule": true, "golden_ikura_num": true, "ikura_num": true,
+	"is_thanks": true, "job_id": true, "kuma_weapons": true, "league_part_id": true,
+	"main_weapons": true, "mm_region": true, "mode": true, "parent_npln_user_id": true,
+	"personal_result": true, "player_info": true, "request_id": true, "scenario": true,
+	"scenario_code": true, "schedule_stage": true, "season_id": true, "seed": true,
+	"shift_id": true, "shift_time": true, "smell_num": true, "stage": true, "status": true,
+	"tag_id": true, "team_result": true, "teams": true, "tournament_id": true, "trace_id": true,
+	"users": true, "version": true,
 }
 
 // refereeSeason is the season id a verdict carries when the request names none.
