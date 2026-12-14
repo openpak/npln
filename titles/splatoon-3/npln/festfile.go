@@ -46,11 +46,12 @@ import (
 type festState string
 
 const (
-	festScheduled festState = "scheduled" // before open: not served
-	festAnnounced festState = "announced" // open..start
-	festLive      festState = "live"      // start..end
-	festFinal     festState = "final"     // end..close
-	festClosed    festState = "closed"
+	festScheduled   festState = "scheduled" // before open: not served
+	festAnnounced   festState = "announced" // open..start
+	festLive        festState = "live"      // start..end
+	festFinal       festState = "final"     // end..close
+	festClosed      festState = "closed"
+	festUnavailable festState = "unavailable"
 )
 
 // ErrBadFest marks invalid operator-supplied Splatfest definitions.
@@ -426,6 +427,9 @@ func (s *festStore) viewFor(d FestDef, now time.Time) FestView {
 		Times:            map[string]time.Time{"open": d.Open, "start": d.Start, "mid": d.Mid, "end": d.End, "close": d.Close},
 		HasKeys:          d.Keys != nil && (d.Keys.NoticeKey != "" || d.Keys.StartKey != "" || d.Keys.ResultWinningTeamKey != ""),
 	}
+	if v.State != festClosed && v.State != festScheduled && !d.readyAt(now) {
+		v.State = festUnavailable
+	}
 	for _, e := range s.ent[d.ID] {
 		v.Entries[e.Team]++
 	}
@@ -448,14 +452,66 @@ func (s *festStore) viewFor(d FestDef, now time.Time) FestView {
 	return v
 }
 
-// Upsert validates, stores, and persists a Splatfest definition by ID.
-func (s *festStore) Upsert(d FestDef) (FestView, error) {
-	if err := d.ValidateAdmin(); err != nil {
-		return FestView{}, err
+// A schedule tells the game to fetch the encrypted pack immediately. Old
+// definitions can lack keys. Keep them available to operators for repair.
+func (d FestDef) readyAt(now time.Time) bool {
+	k := d.Keys
+	if k == nil || strings.TrimSpace(k.NoticeKey) == "" {
+		return false
 	}
+	if now.Before(d.Start) {
+		return true
+	}
+	if strings.TrimSpace(k.StartKey) == "" || strings.TrimSpace(k.TeamAlphaKey) == "" ||
+		strings.TrimSpace(k.TeamBravoKey) == "" || (len(d.Teams) != 2 && strings.TrimSpace(k.TeamCharlieKey) == "") {
+		return false
+	}
+	return now.Before(d.End) || strings.TrimSpace(k.ResultWinningTeamKey) != ""
+}
+
+// Schedule publishers omit keys. Resolve only the exact pack under the
+// store lock so a concurrent edit cannot change the revision under us.
+func (s *festStore) prepareLocked(d *FestDef) error {
+	if d.Keys != nil {
+		keys := *d.Keys
+		d.Keys = &keys
+	}
+	if err := d.ValidateAdmin(); err != nil {
+		return err
+	}
+	if d.Keys == nil {
+		for _, old := range s.defs {
+			if old.ID == d.ID && old.GameData == d.GameData && old.GameDataRevision == d.GameDataRevision {
+				d.Keys = old.Keys
+				break
+			}
+		}
+	}
+	if !d.readyAt(d.End) {
+		return fmt.Errorf("%w: configure notice, start, team and result keys for this BCAT pack revision before publishing", ErrBadFest)
+	}
+	return nil
+}
+
+// ValidatePublication applies the same checks as Upsert without saving or
+// returning key material to the scheduling client.
+func (s *festStore) ValidatePublication(d FestDef) (FestDef, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refresh()
+	err := s.prepareLocked(&d)
+	d.Keys = nil
+	return d, err
+}
+
+// Upsert validates, stores, and persists a Splatfest definition by ID.
+func (s *festStore) Upsert(d FestDef) (FestView, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	if err := s.prepareLocked(&d); err != nil {
+		return FestView{}, err
+	}
 
 	prev := append([]FestDef(nil), s.defs...)
 	replaced := false
@@ -516,11 +572,12 @@ func (s *festStore) active(now time.Time, region string) *FestDef {
 	var best *FestDef
 	for i := range s.defs {
 		d := &s.defs[i]
-		if st := d.state(now); st == festScheduled || st == festClosed || !d.inRegion(region) {
+		if st := d.state(now); st == festScheduled || st == festClosed || !d.inRegion(region) || !d.readyAt(now) {
 			continue
 		}
 		if best == nil || d.End.Before(best.End) {
-			best = d
+			candidate := *d
+			best = &candidate
 		}
 	}
 	return best

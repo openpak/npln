@@ -570,7 +570,7 @@ func (s *festStore) BuildDecryptionKey(name, id string, now time.Time) (*toyohrp
 			break
 		}
 	}
-	if def == nil || def.Keys == nil || now.Before(def.Open) {
+	if def == nil || now.Before(def.Open) || !def.readyAt(now) {
 		return nil, false
 	}
 	k := def.Keys

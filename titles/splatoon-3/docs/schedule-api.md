@@ -47,7 +47,7 @@ Default window: from two hours ago (the running slot) to 48 h ahead. `400` on a 
 ```
 
 `state`: `scheduled` (before open, not served to consoles) | `announced` (open..start) | `live`
-(start..end) | `final` (end..close) | `closed`. Empty `fests` when none is defined.
+(start..end) | `final` (end..close) | `closed` | `unavailable` (current phase keys missing, excluded from game schedules). Empty `fests` when none is defined.
 
 ## `GET /api/v1/events.json`
 

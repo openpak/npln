@@ -238,7 +238,8 @@ func validateFest(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := def.ValidateAdmin(); err != nil {
+	def, err := npln.Fests.ValidatePublication(def)
+	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}

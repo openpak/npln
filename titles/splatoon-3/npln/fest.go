@@ -5,11 +5,9 @@ package npln
 // file, or no fest inside its window, the service answers what the game reads between Splatfests
 // (an empty schedule, FAILED_PRECONDITION on entry, NOT_FOUND on every Get).
 //
-// Served from the definition: SelectFestSchedule, CreateFestEntry (the team choice, stored once
-// per player and fest) and GetFestEntry. NOT served, on purpose: GetFestDecryptionKey and
-// GetFestResult stay NOT_FOUND. Which key opens which pack, and how a result is tallied from
-// referee data, cannot be answered without a console (docs/splatfest.md).
-//
+// The schedule excludes packs missing keys for the current phase. Team entries
+// use the same check, including requests from clients with cached schedules.
+
 // Resource-name shapes follow what the game parses (docs/provenance.md): fests/{f}/entries/{e},
 // festSchedules/{s}. The entry id is the caller's user id; GetFestEntry ignores the id the client
 // sends and answers for the caller, since the id format the client builds is unobserved.
@@ -45,7 +43,8 @@ func (f *fest) SelectFestSchedule(ctx context.Context, req *toyohrpb.SelectFestS
 func (f *fest) CreateFestEntry(ctx context.Context, req *toyohrpb.CreateFestEntryRequest) (*toyohrpb.FestEntry, error) {
 	id := lastSeg(req.GetParent())
 	d := Fests.byID(id)
-	if d == nil || d.state(time.Now()) == festClosed {
+	now := time.Now()
+	if d == nil || now.Before(d.Open) || !now.Before(d.Close) || !d.readyAt(now) {
 		log.Printf("[Fest] CreateFestEntry fest=%q not running -> FAILED_PRECONDITION", short(id))
 		return nil, status.Error(codes.FailedPrecondition, "no Splatfest is running")
 	}

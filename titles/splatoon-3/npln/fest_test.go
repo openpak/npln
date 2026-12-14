@@ -36,7 +36,7 @@ func TestFestFlow(t *testing.T) {
 	}
 
 	def := map[string]any{"fests": []festDef{
-		{ID: "F1", Teams: []string{"alpha", "bravo"}, GameData: "res", GameDataRevision: "rev", Regions: []string{"us"},
+		{ID: "F1", Keys: &FestKeys{NoticeKey: "test-notice", StartKey: "test-start", TeamAlphaKey: "a", TeamBravoKey: "b", TeamCharlieKey: "c", ResultWinningTeamKey: "result"}, Teams: []string{"alpha", "bravo"}, GameData: "res", GameDataRevision: "rev", Regions: []string{"us"},
 			Open: now.Add(-3 * time.Hour), Start: now.Add(-2 * time.Hour), Mid: now.Add(time.Hour), End: now.Add(2 * time.Hour), Close: now.Add(3 * time.Hour)},
 		{ID: "BAD", Open: now, Start: now, Mid: now, End: now, Close: now},
 	}}
@@ -88,6 +88,7 @@ func TestFestAdminUpsertAndDelete(t *testing.T) {
 
 	good := FestDef{
 		ID:               "JUEA-00201",
+		Keys:             &FestKeys{NoticeKey: "test-notice", StartKey: "test-start", TeamAlphaKey: "a", TeamBravoKey: "b", TeamCharlieKey: "c", ResultWinningTeamKey: "result"},
 		Regions:          []string{"US", "eu"},
 		GameData:         "juea-ability",
 		GameDataRevision: "204e19c6",
@@ -108,6 +109,30 @@ func TestFestAdminUpsertAndDelete(t *testing.T) {
 
 	// Update existing definition in place and confirm restart reload sees it.
 	good.Teams = []string{"alpha", "bravo"}
+	good.Keys = nil // Schedule-only edit from the publisher.
+	good.End = good.End.Add(10 * time.Minute)
+	if dry, err := s.ValidatePublication(good); err != nil || dry.Keys != nil {
+		t.Fatal("dry run failed or returned secret material")
+	}
+	for _, field := range []string{"id", "pack", "revision", "empty"} {
+		bad := good
+		switch field {
+		case "id":
+			bad.ID += "-different"
+		case "pack":
+			bad.GameData += "-different"
+		case "revision":
+			bad.GameDataRevision += "-different"
+		case "empty":
+			bad.Keys = &FestKeys{}
+		}
+		if _, err := s.ValidatePublication(bad); err == nil {
+			t.Fatalf("dry run accepted %s", field)
+		}
+		if _, err := s.Upsert(bad); err == nil {
+			t.Fatalf("saved %s", field)
+		}
+	}
 	if _, err := s.Upsert(good); err != nil {
 		t.Fatalf("update upsert: %v", err)
 	}
@@ -117,6 +142,10 @@ func TestFestAdminUpsertAndDelete(t *testing.T) {
 		t.Fatalf("reloaded views: %+v", views)
 	}
 
+	restored := s2.byID(good.ID)
+	if restored == nil || !restored.End.Equal(good.End) || restored.Keys == nil || restored.Keys.NoticeKey != "test-notice" || restored.Keys.ResultWinningTeamKey != "result" {
+		t.Fatal("reschedule lost keys or failed to persist time")
+	}
 	removed, err := s2.Delete("JUEA-00201")
 	if err != nil || !removed {
 		t.Fatalf("delete: %v %v", removed, err)
@@ -127,5 +156,53 @@ func TestFestAdminUpsertAndDelete(t *testing.T) {
 	s3 := &festStore{}
 	if views := s3.View(now); len(views) != 0 {
 		t.Fatalf("expected empty after delete, got %+v", views)
+	}
+}
+
+func TestFestUnavailablePackDoesNotBlockRegularLobby(t *testing.T) {
+	t.Setenv("NPLN_ROTATION", filepath.Join(t.TempDir(), "rotation.json"))
+	now := time.Now().UTC()
+	d := FestDef{ID: "F1", GameData: "pack", GameDataRevision: "rev", Teams: []string{"a", "b", "c"}, Open: now.Add(-time.Hour), Start: now.Add(time.Hour), Mid: now.Add(2 * time.Hour), End: now.Add(3 * time.Hour), Close: now.Add(4 * time.Hour)}
+	previous := Fests
+	defer func() { Fests = previous }()
+	Fests = &festStore{loaded: true, dbBacked: true, defs: []FestDef{d}}
+	f := &fest{}
+	ctx := context.Background()
+	for _, keys := range []*FestKeys{nil, {NoticeKey: "  "}, {StartKey: "only"}} {
+		Fests.defs[0].Keys = keys
+		if views := Fests.View(now); len(views) != 1 || views[0].State != festUnavailable {
+			t.Fatal("incomplete event must remain visible for repair without triggering notices")
+		}
+		r, err := f.SelectFestSchedule(ctx, &toyohrpb.SelectFestScheduleRequest{Region: "eu"})
+		if err != nil || r.GetSchedule() != nil {
+			t.Fatal("unavailable announcement advertised")
+		}
+		if _, err := f.CreateFestEntry(ctx, &toyohrpb.CreateFestEntryRequest{Parent: Tenant + "/fests/F1"}); status.Code(err) != codes.FailedPrecondition {
+			t.Fatal("cached entry not blocked", err)
+		}
+	}
+	d.Keys = &FestKeys{NoticeKey: "n"}
+	Fests.defs = append(Fests.defs, d)
+	Fests.defs[1].ID = "ready"
+	Fests.defs[1].End = now.Add(210 * time.Minute)
+	if got := Fests.active(now, "eu"); got == nil || got.ID != "ready" {
+		t.Fatal("unavailable event hid valid announcement")
+	}
+	if Fests.active(d.Start, "eu") != nil {
+		t.Fatal("incomplete start keys served")
+	}
+	d.Keys.StartKey = "start"
+	d.Keys.TeamAlphaKey = "a"
+	d.Keys.TeamBravoKey = "b"
+	if d.readyAt(d.Start) {
+		t.Fatal("missing third team key")
+	}
+	d.Keys.TeamCharlieKey = "c"
+	if !d.readyAt(d.Start) || d.readyAt(d.End) {
+		t.Fatal("incorrect phase boundary")
+	}
+	d.Keys.ResultWinningTeamKey = "r"
+	if !d.readyAt(d.End) {
+		t.Fatal("completed pack not ready")
 	}
 }

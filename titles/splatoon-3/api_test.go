@@ -73,6 +73,7 @@ func TestFestAdminAPI(t *testing.T) {
 	now := time.Now().UTC()
 	payload, _ := json.Marshal(npln.FestDef{
 		ID:               "JUEA-00201",
+		Keys:             &npln.FestKeys{NoticeKey: "test-notice", StartKey: "test-start", TeamAlphaKey: "a", TeamBravoKey: "b", TeamCharlieKey: "c", ResultWinningTeamKey: "result"},
 		Regions:          []string{"us", "eu"},
 		GameData:         "juea-ability",
 		GameDataRevision: "204e19c6",
@@ -84,14 +85,14 @@ func TestFestAdminAPI(t *testing.T) {
 		Close:            now.Add(4 * time.Hour),
 	})
 
-	if rec := call("POST", "/internal/v1/fests/validate", "s3-admin-secret", string(payload)); rec.Code != http.StatusOK {
+	if rec := call("POST", "/internal/v1/fests/validate", "s3-admin-secret", string(payload)); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "test-notice") {
 		t.Fatalf("validate: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := call("POST", "/internal/v1/fests/validate", "s3-admin-secret", `{"id":"x"}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad validate: %d %s", rec.Code, rec.Body.String())
 	}
 
-	if rec := call("PUT", "/internal/v1/fests", "s3-admin-secret", string(payload)); rec.Code != http.StatusOK {
+	if rec := call("PUT", "/internal/v1/fests", "s3-admin-secret", string(payload)); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "test-notice") {
 		t.Fatalf("upsert: %d %s", rec.Code, rec.Body.String())
 	}
 

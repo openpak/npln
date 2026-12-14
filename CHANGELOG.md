@@ -11,6 +11,12 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.18.1 — 2026-12-14
+
+- Splatoon 3 keeps pack keys across schedule edits for the same festival and content revision.
+  Validation and publication reject incomplete packs. Legacy events missing current phase keys
+  remain visible as `unavailable` while the game can request its regular schedule.
+
 ## v0.18.0 — 2026-12-14
 - **Splatoon 3 Big Run, Eggstra Work, and Challenges** (`proto/toyohr/v1/`, `titles/stardew-valley/npln/referee.go`, `titles/splatoon-3/`):
   - Added `CoopSchedule.BigRun` (`7`) and `CoopSchedule.TeamContest` (`8`, complete fields `1..8`), `CoopScenario` service (`RegisterDocument`, `ResolveCoopScenarioCode`), and `GameRecord` Challenge tag RPCs (`InitializeTag`, `GetTag`, `SelectTags`).
