@@ -35,6 +35,9 @@ import (
 var current atomic.Pointer[rotation.File]
 
 func routes(mux *http.ServeMux) {
+	for _, method := range []string{"PUT", "POST"} {
+		mux.HandleFunc(method+" /_openpak/s3/{token}", npln.ReceiveDrawing)
+	}
 	mux.HandleFunc("GET /api/v1/schedule.json", serveSchedule)
 	mux.HandleFunc("GET /api/v1/fests.json", serveFests)
 	mux.HandleFunc("GET /api/v1/events.json", serveEvents)

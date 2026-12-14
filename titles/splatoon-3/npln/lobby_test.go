@@ -25,6 +25,7 @@ import (
 // stores an empty array as null; and the NplnLogin a player sends itself comes back on its
 // RecvMessage after the opening KeepAlive, carrying a later cursor and the resolved sender name.
 func TestBootServices(t *testing.T) {
+	t.Setenv("NPLN_UGC_FILE", t.TempDir()+"/ugc.pb")
 	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
 	saves.dir = t.TempDir()
 	defer func() { saves.dir = "" }()
@@ -44,6 +45,8 @@ func TestBootServices(t *testing.T) {
 	tok := newToken(7, Tenant+"/users/u-player", Tenant).GetAccessToken()
 	ctx, cancel := context.WithTimeout(metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+tok), 10*time.Second)
 	defer cancel()
+
+	checkDrawingRPC(t, ctx, cc)
 
 	// GetViolation: NOT_FOUND after the headers.
 	st, err := cc.NewStream(ctx, &grpc.StreamDesc{ServerStreams: true}, "/nn.npln.toyohr.v1.UserScreening/GetViolation")

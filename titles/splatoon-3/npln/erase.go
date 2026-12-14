@@ -172,6 +172,11 @@ func (u *ugcStore) eraseUsers(set map[string]bool) int {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	n := 0
+	for key, upload := range u.uploads {
+		if set[upload.owner] {
+			delete(u.uploads, key)
+		}
+	}
 	for path := range u.docs {
 		if pathHasUser(path, set) {
 			delete(u.docs, path)

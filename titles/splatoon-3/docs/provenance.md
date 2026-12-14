@@ -378,3 +378,12 @@ The VS record reader consumes a boolean `mmr_initialized_tw` and floating-point
 `mmr_rate_tw`, `mmr_rd_tw` and `mmr_vol_tw` (G). InitialVs supplies the rate.
 OpenPak starts new ratings at deviation 350 and volatility 0.06 as a local
 policy. Existing ratings and rank fields survive repeat initialization.
+
+### Drawing upload after sharing (2026-12-14)
+
+Three hardware posts reached OpenVerse and then called `Ugcstore/IssueUploadUri`
+with the tenant alias and no resumable flag. All three received UNIMPLEMENTED.
+The URI response and the import, set and unset operations follow the UGC protobuf
+definitions. The upload method and the subsequent commit sequence still need
+confirmation on hardware. The server accepts PUT or POST with a raw body and
+requires a player-owned parent for attachment writes.

@@ -50,8 +50,9 @@ type ugcStore struct {
 	file string
 	db   *blob.Store // Postgres when NPLN_DATABASE_URL is set, else the file
 
-	mu   sync.Mutex
-	docs map[string]*ugcpb.Document // path relative to …/documents/ -> document (Name holds that path)
+	mu      sync.Mutex
+	uploads map[string]*pendingUpload
+	docs    map[string]*ugcpb.Document // path relative to …/documents/ -> document (Name holds that path)
 }
 
 func ugcFile() string {
@@ -97,34 +98,32 @@ func newUGCStore(file string) *ugcStore {
 
 // save rewrites the store. Caller holds the lock.
 func (u *ugcStore) save() {
+	if err := u.persist(); err != nil {
+		log.Printf("[Ugc] save: %s", redact.Err(err))
+	}
+}
+
+func (u *ugcStore) persist() error {
 	var out []byte
 	for _, d := range u.docs {
 		b, err := proto.Marshal(d)
 		if err != nil {
-			continue
+			return err
 		}
 		out = binary.AppendUvarint(out, uint64(len(b)))
 		out = append(out, b...)
 	}
 	if u.db != nil {
-		if err := u.db.Put("ugc", "all", out); err != nil {
-			log.Printf("[Ugc] save: %s", redact.Err(err))
-		}
-		return
+		return u.db.Put("ugc", "all", out)
 	}
-	if err := os.MkdirAll(filepath.Dir(u.file), 0o700); err != nil {
-		log.Printf("[Ugc] save: %s", redact.Err(err))
-		return
+	if err := os.MkdirAll(filepath.Dir(u.file), 0700); err != nil {
+		return err
 	}
 	tmp := u.file + ".tmp"
-	if err := os.WriteFile(tmp, out, 0o600); err == nil {
-		err = os.Rename(tmp, u.file)
-		if err != nil {
-			log.Printf("[Ugc] save: %s", redact.Err(err))
-		}
-	} else {
-		log.Printf("[Ugc] save: %s", redact.Err(err))
+	if err := os.WriteFile(tmp, out, 0600); err != nil {
+		return err
 	}
+	return os.Rename(tmp, u.file)
 }
 
 // splitDoc splits "tenants/<t>/documents/<path>" into its prefix (echoed back in names) and path.
@@ -134,7 +133,7 @@ func splitDoc(name string) (prefix, path string, err error) {
 		return "", "", status.Error(codes.InvalidArgument, "not a document name")
 	}
 	path = name[i+len(ugcDocsPart):]
-	if path == "" || len(path) > ugcMaxPath || strings.Contains(path, "//") {
+	if path == "" || strings.ContainsRune(path, 0) || len(path) > ugcMaxPath || strings.Contains(path, "//") {
 		return "", "", status.Error(codes.InvalidArgument, "bad document path")
 	}
 	return name[:i+len(ugcDocsPart)], path, nil
@@ -265,6 +264,7 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 	now := timestamppb.New(time.Now().UTC())
 	resp := &ugcpb.CommitDocumentsResponse{CommitTime: now}
 	var kinds []string
+	consumed := map[string]bool{}
 	for _, op := range req.GetWriteOperations() {
 		res := &ugcpb.WriteResult{UpdateTime: now}
 		switch o := op.GetOperationType().(type) {
@@ -313,6 +313,7 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 				return nil, err
 			}
 			work[path] = nil
+			work[attachmentPrefix+path] = nil
 			kinds = append(kinds, "delete "+docKind(path))
 		case *ugcpb.WriteOperation_TransformDocument:
 			_, path, err := splitDoc(o.TransformDocument.GetName())
@@ -333,22 +334,90 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 			nd.UpdateTime = now
 			work[path] = nd
 			kinds = append(kinds, "transform "+docKind(path))
+		case *ugcpb.WriteOperation_ImportAttachment:
+			path, err := attachmentPath(uid, o.ImportAttachment.GetParent())
+			if err != nil {
+				return nil, err
+			}
+			uri := o.ImportAttachment.GetUri()
+			p := u.uploads[uri]
+			if p == nil || p.owner != uid || !time.Now().Before(p.expires) || consumed[uri] {
+				return nil, status.Error(codes.PermissionDenied, "invalid upload")
+			}
+			if p.body == nil {
+				return nil, status.Error(codes.FailedPrecondition, "upload incomplete")
+			}
+			work[path] = attachmentDoc(path, p.body)
+			consumed[uri] = true
+			kinds = append(kinds, "import attachment")
+		case *ugcpb.WriteOperation_SetAttachment:
+			r := o.SetAttachment
+			path, err := attachmentPath(uid, r.GetParent())
+			if err != nil {
+				return nil, err
+			}
+			if r.GetPrecondition() != nil && r.GetExists() != (get(path) != nil) {
+				return nil, status.Error(codes.FailedPrecondition, "attachment existence")
+			}
+			if len(r.GetBody()) == 0 || len(r.GetBody()) > ugcMaxDoc {
+				return nil, status.Error(codes.InvalidArgument, "attachment size")
+			}
+			work[path] = attachmentDoc(path, r.GetBody())
+			kinds = append(kinds, "set attachment")
+		case *ugcpb.WriteOperation_UnsetAttachment:
+			path, err := attachmentPath(uid, o.UnsetAttachment.GetParent())
+			if err != nil {
+				return nil, err
+			}
+			if get(path) == nil && !o.UnsetAttachment.GetForce() {
+				return nil, status.Error(codes.NotFound, "missing attachment")
+			}
+			work[path] = nil
+			kinds = append(kinds, "unset attachment")
 		default:
-			return nil, status.Error(codes.Unimplemented, "attachments are not served")
+			return nil, status.Error(codes.Unimplemented, "unknown write")
 		}
 		resp.WriteResults = append(resp.WriteResults, res)
 	}
-	for p, d := range work {
+	// Publish and consume upload capabilities only after a durable commit.
+	next := make(map[string]*ugcpb.Document, len(u.docs))
+	for path, d := range u.docs {
+		next[path] = d
+	}
+	for path, d := range work {
 		if d == nil {
-			delete(u.docs, p)
+			delete(next, path)
 		} else {
-			u.docs[p] = d
+			next[path] = d
 		}
 	}
-	if len(u.docs) > ugcMaxDocs {
+	if len(next) > ugcMaxDocs {
 		return nil, status.Error(codes.ResourceExhausted, "store full")
 	}
-	u.save()
+	var total, mine int
+	for path, d := range next {
+		if !strings.HasPrefix(path, attachmentPrefix) {
+			continue
+		}
+		size := len(d.GetFields().GetFields()["body"].GetBytesValue())
+		total += size
+		if pathHasUser(path, map[string]bool{uid: true}) {
+			mine += size
+		}
+	}
+	if total > 64<<20 || mine > 2<<20 {
+		return nil, status.Error(codes.ResourceExhausted, "attachment quota")
+	}
+	old := u.docs
+	u.docs = next
+	if err := u.persist(); err != nil {
+		u.docs = old
+		log.Printf("[Ugc] save: %s", redact.Err(err))
+		return nil, status.Error(codes.Unavailable, "document storage unavailable")
+	}
+	for uri := range consumed {
+		delete(u.uploads, uri)
+	}
 	log.Printf("[Ugc] CommitDocuments %s", strings.Join(kinds, ", "))
 	return resp, nil
 }

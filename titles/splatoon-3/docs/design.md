@@ -45,7 +45,7 @@ answers the rest from recorded traffic:
 | `matchmaking.v1.Matchmaker` | public matchmaking | Stardew Valley's (`titles/stardew-valley/npln`, since 2026-10-10); unverified for Splatoon 3 |
 | `matchmaking.v1.GameSessionService` | host-created rooms, room codes, invitations, ICE allocation, latency servers | Stardew Valley's, with `_BaseConfigName`/`_AliasSuffix` on rooms; unverified for Splatoon 3 |
 | `gamesync.v1.Gamesync` | the document/session mailbox | Stardew Valley's (`__us`/`__pus`/`__stg`/`__gs` documents, Pia mailboxes); no referee results yet |
-| `ugcstore.v1.Ugcstore` | player-published documents | not started |
+| `ugcstore.v1.Ugcstore` | player-published documents | Document commits and non-resumable drawing uploads. Plaza selection remains empty. |
 | `toyohr.v1.Schedule` | stage/mode rotation | **implemented**, served from a generated rotation file |
 | `toyohr.v1.FestService` | Splatfest | not started |
 

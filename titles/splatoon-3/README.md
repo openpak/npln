@@ -79,3 +79,17 @@ AGPL-3.0-only, English only, Go 1.25, no secrets in the repository.
 This project is not affiliated with or endorsed by Nintendo, Splatoon 3's publisher, or any
 original service provider. It contains no proprietary game code, assets, SDK material, binaries,
 certificates, keys, firmware, extracted files, credentials, or raw packet captures.
+
+## Drawing posts
+
+The share applet sends a screenshot to OpenVerse. The game then calls
+`Ugcstore/IssueUploadUri` for a separate attachment. Run nx-share v0.1.4 or later
+with access to this title's internal HTTP listener. Keep that listener private.
+The console uses the existing retail share hostname for the upload.
+
+The title accepts non-resumable uploads up to 256 KiB. URLs expire after five
+minutes. A successful document commit consumes the URL and saves the attachment
+with the player's UGC data. Pending uploads are lost on restart. Attachment
+storage is limited to 2 MiB per player and 64 MiB per store. The plaza selection
+service still returns an empty list. A post on OpenVerse does not establish
+that the drawing appeared in the plaza.
