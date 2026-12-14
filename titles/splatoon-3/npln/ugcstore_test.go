@@ -2,6 +2,7 @@ package npln
 
 import (
 	"context"
+	"math"
 	"testing"
 
 	"google.golang.org/grpc/codes"
@@ -98,6 +99,37 @@ func TestInitializeAttributesVSSeason(t *testing.T) {
 			if got := attrs.GetFields()["season_id"].GetIntegerValue(); got != tc.want {
 				t.Fatalf("season_id=%d want %d", got, tc.want)
 			}
+		}
+	}
+}
+
+func TestInitializeTurfWar(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	u := newUGCStore(t.TempDir() + "/ugc.pb")
+	g := &gameRecord{ugc: u}
+	ctx := bearerCtx(1, "u-me")
+	const path = "services/GameRecord/users/u-me/VsUserAttribute/Data"
+	u.put(path, &commonpb.MapValue{Fields: map[string]*commonpb.Value{"udemae_point": iv(347), "mmr_initialized_tw": bv(false)}})
+	req := &toyohrpb.InitializeAttributesRequest{InitialVs: &toyohrpb.InitializeAttributesRequest_InitialVs{SeasonId: 17, InitialRate: 1234.5}}
+	r, err := g.InitializeAttributes(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := u.docs[path]
+	req.InitialVs.InitialRate = 0
+	if _, err = g.InitializeAttributes(ctx, req); err != nil || doc != u.docs[path] {
+		t.Fatalf("retry rewrote record or failed: %v", err)
+	}
+	for _, a := range []*commonpb.MapValue{r.Attributes, newUGCStore(u.file).docs[path].Fields} {
+		f := a.GetFields()
+		if !f["mmr_initialized_tw"].GetBooleanValue() || f["mmr_rate_tw"].GetDoubleValue() != 1234.5 || f["mmr_rd_tw"].GetDoubleValue() != 350 || f["mmr_vol_tw"].GetDoubleValue() != 0.06 || f["udemae_point"].GetIntegerValue() != 347 || f["mmr_initialized_ar"] != nil {
+			t.Fatalf("fields: %v", f)
+		}
+	}
+	for _, bad := range []float64{math.NaN(), math.Inf(1), math.MaxFloat64} {
+		req.InitialVs.InitialRate = bad
+		if _, err = g.InitializeAttributes(ctx, req); status.Code(err) != codes.InvalidArgument || doc != u.docs[path] {
+			t.Fatalf("invalid rate: %v", err)
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -19,6 +20,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/openpak/npln/internal/blob"
@@ -114,8 +116,23 @@ func (g *gameRecord) InitializeAttributes(ctx context.Context, req *toyohrpb.Ini
 	}
 	path := "services/GameRecord/users/" + uid + "/" + kind + "/Data"
 	attrs := &commonpb.MapValue{Fields: fields}
-	g.ugc.put(path, attrs)
-	log.Printf("[GameRecord] InitializeAttributes %s -> new player's %s", req.GetInitializeType(), kind)
+	if kind == "VsUserAttribute" {
+		if initial := req.GetInitialVs(); initial != nil {
+			rate := initial.GetInitialRate()
+			if math.IsNaN(rate) || math.IsInf(rate, 0) || math.Abs(rate) > math.MaxFloat32 {
+				return nil, status.Error(codes.InvalidArgument, "invalid initial rate")
+			}
+			// OpenPak uses Glicko-2 starting uncertainty for unrated Turf War players.
+			fields["mmr_initialized_tw"] = bv(true)
+			for key, value := range map[string]float64{"mmr_rate_tw": rate, "mmr_rd_tw": 350, "mmr_vol_tw": 0.06} {
+				fields[key] = &commonpb.Value{ValueType: &commonpb.Value_DoubleValue{DoubleValue: value}}
+			}
+		}
+		attrs = g.ugc.initializeVS(path, attrs)
+	} else {
+		g.ugc.put(path, attrs)
+	}
+	log.Printf("[GameRecord] InitializeAttributes %s -> %s", req.GetInitializeType(), kind)
 	return &toyohrpb.InitializeAttributesResponse{Attributes: attrs, Document: Tenant + ugcDocsPart + path}, nil
 }
 
@@ -234,11 +251,34 @@ func joinComma(xs []string) string {
 	return out
 }
 
-// put stores a document the server itself creates (not a player's commit).
-func (u *ugcStore) put(path string, fields *commonpb.MapValue) {
-	now := timestamppb.Now()
+// Only fill missing VS defaults. A retry or a different rule must not
+// erase progress. Do the read and write under the same lock as UGC commits.
+func (u *ugcStore) initializeVS(path string, defaults *commonpb.MapValue) *commonpb.MapValue {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	fields := defaults.Fields
+	if old := u.docs[path].GetFields(); old != nil {
+		for k, v := range old.GetFields() {
+			if k != "season_id" && !(k == "mmr_initialized_tw" && fields[k] != nil) {
+				fields[k] = v
+			}
+		}
+		if proto.Equal(old, defaults) {
+			return defaults
+		}
+	}
+	u.putLocked(path, defaults)
+	return defaults
+}
+
+// put stores a document the server itself creates (not a player's commit).
+func (u *ugcStore) put(path string, fields *commonpb.MapValue) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.putLocked(path, fields)
+}
+func (u *ugcStore) putLocked(path string, fields *commonpb.MapValue) {
+	now := timestamppb.Now()
 	d := &ugcpb.Document{Name: path, Fields: fields, CreateTime: now, UpdateTime: now}
 	if cur := u.docs[path]; cur != nil {
 		d.CreateTime = cur.GetCreateTime()

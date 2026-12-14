@@ -11,6 +11,11 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.18.3 — 2026-12-14
+
+- Splatoon 3 now returns typed Turf War rating fields on initial VS setup.
+  Repeated VS setup preserves progress and skips unchanged writes.
+
 ## v0.18.2 — 2026-12-14
 
 - Drain the tenant, session and health listeners on SIGTERM and SIGINT with a six-second deadline.

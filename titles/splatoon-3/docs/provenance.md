@@ -371,3 +371,10 @@ The toyohr `cloud_save`, `lobby_messaging`, `userscreening`, `common`, `locker`,
 `maintenance/v1` (2026-10-10) take their field names, numbers and types from N's compiled descriptors
 (facts: wire layout), written out as fresh `.proto` text in this repository's style. The game binary
 carries no descriptors, only the method paths, which match (G).
+
+### Turf War initialization
+
+The VS record reader consumes a boolean `mmr_initialized_tw` and floating-point
+`mmr_rate_tw`, `mmr_rd_tw` and `mmr_vol_tw` (G). InitialVs supplies the rate.
+OpenPak starts new ratings at deviation 350 and volatility 0.06 as a local
+policy. Existing ratings and rank fields survive repeat initialization.
