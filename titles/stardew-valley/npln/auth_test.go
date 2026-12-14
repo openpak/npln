@@ -104,7 +104,7 @@ func TestCreateUserForSharedTitles(t *testing.T) {
 		fmt.Fprint(w, `{"pid":1800000005,"baas_user_id":"9198f6a6930b5fd1"}`)
 	}))
 	defer adapter.Close()
-	t.Setenv("NPLN_UGC_FILE", t.TempDir()+"/ugc.json")
+
 	oldGate := bans.Default
 	bans.Default = bans.New(adapter.URL, "test")
 	defer func() { bans.Default = oldGate }()
@@ -119,6 +119,7 @@ func TestCreateUserForSharedTitles(t *testing.T) {
 		{"rise", "tenants/t-e1c218b5-lp1", "0100b04011742000"},
 	} {
 		t.Run(game.name, func(t *testing.T) {
+			t.Setenv("NPLN_UGC_FILE", t.TempDir()+"/ugc.json")
 			lis, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
 				t.Fatal(err)
@@ -127,6 +128,7 @@ func TestCreateUserForSharedTitles(t *testing.T) {
 			if game.name == "scarlet" || game.name == "violet" {
 				primary = "0100a3d008c5c000"
 				opts.AlternateAppID = "01008f6008c5e000"
+				opts.UGC = true
 			}
 			srv := NewServer(nil, game.tenant, primary, opts)
 			go srv.Serve(lis)
@@ -194,7 +196,7 @@ func TestCreateUserForSharedTitles(t *testing.T) {
 					t.Fatalf("tampered refresh: %v", err)
 				}
 			}
-			if game.name == "jamboree" {
+			if opts.UGC {
 				store := ugcpb.NewUgcstoreClient(conn)
 				name := game.tenant + "/documents/players/" + lastSeg(want)
 				read := &ugcpb.GetDocumentRequest{Name: name}

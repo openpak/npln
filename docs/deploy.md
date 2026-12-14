@@ -53,9 +53,10 @@ unset, or no nodes, everything is answered from home as before. `OPENPAK_REGIONS
 
 ## UGC store
 
-- The UGC store keeps its documents in one JSON file, `NPLN_UGC_FILE` (default
-  `ugcstore.json` in the working directory; point it into the data volume, e.g.
-  `/app/data/ugcstore.json`). Everything else is in memory.
+Pokémon Scarlet and Violet use the UGC store for player documents. With
+`NPLN_DATABASE_URL` configured, the store persists documents in PostgreSQL.
+For file storage, point `NPLN_UGC_FILE` at a writable persistent volume. The
+default is `ugcstore.json` in the working directory.
 
 ## Account erasure
 

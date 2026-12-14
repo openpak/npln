@@ -10,7 +10,8 @@ Stardew Valley and Splatoon 3 use instead of NEX.
 - Services beyond Stardew's set are opt-in per title through `npln.Options`: `Matchmaker`
   (matchmaking.v1 ticket pools and friend pools), `Messaging` (messaging.v1), `UGC`
   (ugcstore.v1 Ugcstore and Screening) and `Hydro` (hydro.v1 Datastore). Wonder and Peace Walker
-  take all four; every other title is unchanged and logs `UNIMPLEMENTED` for them.
+  take all four. Pokémon Scarlet and Violet and Super Mario Party Jamboree enable UGC
+  for document access after sign-in.
   `ConfigProperties` also makes gamesync's `mcn` the session's own config name; titles without
   it keep Stardew's `Farm4Player`.
 
