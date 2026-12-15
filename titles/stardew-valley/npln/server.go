@@ -181,10 +181,12 @@ type Options struct {
 
 	// The services beyond Stardew's set, each registered only for a title that asks for it (a
 	// title without one keeps logging UNIMPLEMENTED for it, as before):
-	Matchmaker bool // matchmaking.v1 Matchmaker: ticket pools, friend pools (matchmaker.go)
-	Messaging  bool // messaging.v1 Messaging (messaging.go)
-	UGC        bool // ugcstore.v1 Ugcstore and Screening (ugcstore.go)
-	Hydro      bool // hydro.v1 Datastore (hydro.go)
+	// CallerFirst puts the local player first in the ticket result, without changing room order.
+	CallerFirst bool
+	Matchmaker  bool // matchmaking.v1 Matchmaker: ticket pools, friend pools (matchmaker.go)
+	Messaging   bool // messaging.v1 Messaging (messaging.go)
+	UGC         bool // ugcstore.v1 Ugcstore and Screening (ugcstore.go)
+	Hydro       bool // hydro.v1 Datastore (hydro.go)
 
 	// Referee publishes Splatoon 3's match verdicts on gamesync (referee.go).
 	Referee bool

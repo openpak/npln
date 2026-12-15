@@ -46,3 +46,8 @@ Link Battle starts with `Matchmaker/CreateMatchmakingTicket`. Both editions
 register the shared ticket service and use the session’s matchmaking config
 in GameSync. A successful ticket request only verifies the start of the search.
 Completing a battle and joining a Tera Raid still need separate hardware tests.
+
+For Scarlet and Violet, the first entry in `matched_user_sessions` belongs
+to the requesting player. Only that entry can include the requested token.
+The shared room roster keeps its original order. This applies to matchmaking
+tickets and leaves Union Circle room codes unchanged.

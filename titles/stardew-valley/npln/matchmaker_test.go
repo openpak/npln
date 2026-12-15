@@ -7,6 +7,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	commonpb "github.com/openpak/npln/proto/common"
+	gspb "github.com/openpak/npln/proto/gamesync/v1"
 	mmpb "github.com/openpak/npln/proto/matchmaking/v1"
 )
 
@@ -178,5 +179,38 @@ func TestMCNFollowsTheTitle(t *testing.T) {
 	}
 	if got := configName(nil); got != "Farm4Player" {
 		t.Fatalf("mcn without a config = %q", got)
+	}
+}
+
+func TestCallerFirstGameSync(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	old, delay := titleOptions, placeDelay
+	defer func() { titleOptions, placeDelay = old, delay }()
+	titleOptions.CallerFirst = true
+	placeDelay = 0
+	rooms := newSessionServer()
+	m := newMatchmaker(rooms)
+	gs := newGamesync(rooms)
+	for i, user := range []string{"scarlet", "violet", "scarlet"} {
+		pid := uint64(1 + i%2)
+		ticket := track(t, m, pid, user, "Battle", nil)
+		if got := lastSeg(ticket.GetGameSession().GetUserSessions()[0].GetUser()); got != "scarlet" {
+			t.Fatalf("changed room order: first member %s", got)
+		}
+		seats := ticket.GetMatchedUserSessions()
+		if i > 0 && (len(seats) != 2 || seats[1].GetMatchmakingIdToken() != "") {
+			t.Fatal("expected one peer without a token")
+		}
+		local := seats[0]
+		resp, err := gs.IssueToken(bearerCtx(pid, user), &gspb.IssueTokenRequest{
+			UserSession: local.GetUserSession(), MatchmakingIdToken: local.GetMatchmakingIdToken(),
+		})
+		if err != nil {
+			t.Fatalf("%s cannot use first match: %v", user, err)
+		}
+		uid, _, uss, _, ok := sessionClaims(resp.GetToken().GetAccessToken())
+		if !ok || uid != user || uss != lastSeg(local.GetUserSession()) {
+			t.Fatal("wrong GameSync identity")
+		}
 	}
 }

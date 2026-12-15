@@ -255,6 +255,17 @@ func (m *matchmaker) TrackMatchmakingTicket(req *mmpb.TrackMatchmakingTicketRequ
 	done.GameSession = g.withMembers(gsid)
 	members := append([]*mmpb.UserSession(nil), g.members[gsid]...)
 	g.mu.Unlock()
+	// Scarlet and Violet use entry zero for GameSync. Reorder only this
+	// reply's copy so each player finds their own session and token there.
+	if titleOptions.CallerFirst {
+		for i, us := range members {
+			if lastSeg(us.GetUser()) == lastSeg(user) {
+				copy(members[1:i+1], members[:i])
+				members[0] = us
+				break
+			}
+		}
+	}
 	for _, us := range members {
 		ud := &mmpb.UserDefinition{User: us.GetUser(), Attributes: us.GetAttributes(), LatencyData: us.GetLatencyData(), Team: us.GetTeam()}
 		ms := &mmpb.MatchedUserSession{UserDefinition: ud, UserSession: us.GetName()}

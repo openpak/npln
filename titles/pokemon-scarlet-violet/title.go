@@ -14,6 +14,7 @@ const TitleID = "0100A3D008C5C000"
 var Title = stardewset.Title("pokemon-scarlet-violet", TitleID, ":21102", ":21103", ":22260", "tenants/t-50e39f8f-lp1", npln.Options{
 	AlternateAppID:   "01008f6008c5e000",
 	Matchmaker:       true, // Link Battle starts with CreateMatchmakingTicket.
+	CallerFirst:      true, // These clients use the first matched user session for GameSync.
 	ConfigProperties: true, // Report the requested matchmaking config in GameSync.
 	UGC:              true, // Violet reads a player document immediately after IssueToken.
 })
