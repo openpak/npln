@@ -253,7 +253,7 @@ func (g *sessionServer) CreateGameSessionCreationTicket(ctx context.Context, req
 	g.sessions[lastSeg(gsName)] = room
 	g.versions[lastSeg(gsName)] = callerVersion(ctx)
 	g.hosts[lastSeg(gsName)] = hostOf(lastSeg(hostUser))
-	g.addMember(lastSeg(gsName), &mmpb.UserSession{Name: userSess, User: hostUD.GetUser(), State: mmpb.UserSession_ACTIVE, Attributes: hostUD.GetAttributes(), CreateTime: timestamppb.Now()})
+	g.addMember(lastSeg(gsName), &mmpb.UserSession{Name: userSess, User: hostUD.GetUser(), State: mmpb.UserSession_ACTIVE, Team: hostUD.GetTeam(), Attributes: hostUD.GetAttributes(), LatencyData: hostUD.GetLatencyData(), CreateTime: timestamppb.Now()})
 	g.mu.Unlock()
 	log.Printf("[MM] Create host=%s ticket=%s session=%s @ %s:%d", redact.Seg(hostUD.GetUser()), redact.Seg(ticketName), redact.Seg(gsName), room.Host, room.Port)
 
@@ -536,7 +536,7 @@ func (g *sessionServer) JoinGameSession(ctx context.Context, req *mmpb.JoinGameS
 		return nil, status.Error(codes.ResourceExhausted, "game session is full")
 	}
 	userSess := s.GetName() + "/userSessions/" + uuid4()
-	n := g.addMember(gsid, &mmpb.UserSession{Name: userSess, User: ud.GetUser(), State: mmpb.UserSession_ACTIVE, Attributes: ud.GetAttributes(), CreateTime: timestamppb.Now()})
+	n := g.addMember(gsid, &mmpb.UserSession{Name: userSess, User: ud.GetUser(), State: mmpb.UserSession_ACTIVE, Team: ud.GetTeam(), Attributes: ud.GetAttributes(), LatencyData: ud.GetLatencyData(), CreateTime: timestamppb.Now()})
 	log.Printf("[MM] Join %s <- %s (%d/%d)", redact.Tag(gsid), redact.Seg(ud.GetUser()), n, s.GetMaxParticipantCount())
 	return &mmpb.JoinGameSessionResponse{
 		GameSession:         g.withMembers(gsid, lastSeg(user)),

@@ -233,13 +233,14 @@ func (g *gamesyncServer) IssueToken(ctx context.Context, req *gspb.IssueTokenReq
 	for _, m := range g.mm.members[gsid] {
 		if lastSeg(m.GetName()) == uss {
 			s.att = m.GetAttributes()
+			s.team = m.GetTeam()
 		}
 	}
 	g.mm.mu.Unlock()
 
 	g.mu.Lock()
-	for u, other := range g.sess { // a player opening a new session has abandoned the old one
-		if u != uss && other.uid == uid {
+	for u, other := range g.sess { // a player re-entering the same session replaces its prior entry
+		if u != uss && other.uid == uid && other.gsid == gsid {
 			delete(g.sess, u)
 		}
 	}
@@ -372,15 +373,28 @@ func (g *gamesyncServer) withStation(gsid, uss string, m *commonpb.MapValue) *co
 // through here — the initial listing, the wake re-pushes AND the write-path delivery — so a
 // peer never sees the console's placeholder ids, not even for one push.
 func (g *gamesyncServer) withStationLocked(gsid, uss string, m *commonpb.MapValue) *commonpb.MapValue {
-	out := mergeFields(nil, m)
-	// The session ids are server-owned. A console writes its own member document with
-	// upcsid=0 (later an empty map) and only ucsid/ussid set; Pia's NplnPlugin keys the
-	// NAT/TURN station tables on upcsid (the lowest one is the host), so a peer served the
-	// console's placeholder builds a station with id 0, never sets up its relay to the host,
-	// and the join times out at WaitSetupRelayAddress (2318-1201). Overlay the rank.
-	if s := g.sess[uss]; s != nil && s.gsid == gsid && s.rank > 0 {
-		r := gsInt(int64(s.rank))
-		out.Fields["ussid"], out.Fields["ucsid"], out.Fields["upcsid"] = r, r, r
+	var out *commonpb.MapValue
+	// Keep server-owned UserSession metadata (uid, pgn, st, tn, att, ltc) intact when a console
+	// writes partial station fields into __pus/<uss> or __us/<uss>, and always overlay the
+	// server-assigned station ids. A console writes its own member document with upcsid=0 (later
+	// an empty map) and only ucsid/ussid set; Pia's NplnPlugin keys the NAT/TURN station tables
+	// on upcsid (the lowest one is the host), so a peer served the console's placeholder builds
+	// a station with id 0, never sets up its relay to the host, and the join times out at
+	// WaitSetupRelayAddress (2318-1201).
+	if s := g.sess[uss]; s != nil && s.gsid == gsid {
+		out = mergeFields(userSessionFields(s), m)
+		if s.uid != "" && out.Fields["uid"].GetStringValue() == "" {
+			out.Fields["uid"] = gsStr(s.uid)
+		}
+		if len(s.att.GetFields()) > 0 && len(out.Fields["att"].GetMapValue().GetFields()) == 0 {
+			out.Fields["att"] = gsMap(s.att.GetFields())
+		}
+		if s.rank > 0 {
+			r := gsInt(int64(s.rank))
+			out.Fields["ussid"], out.Fields["ucsid"], out.Fields["upcsid"] = r, r, r
+		}
+	} else {
+		out = mergeFields(nil, m)
 	}
 	// docs/__pgn/All/__stu/<uss> is that player's MAILBOX — other consoles write relay
 	// messages (roster, acks, NAT traversal) into it — not a station blob the player published.

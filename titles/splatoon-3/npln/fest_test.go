@@ -206,3 +206,18 @@ func TestFestUnavailablePackDoesNotBlockRegularLobby(t *testing.T) {
 		t.Fatal("completed pack not ready")
 	}
 }
+
+func TestFestResultNameParsing(t *testing.T) {
+	cases := map[string]string{
+		Tenant + "/festResults/JUEA-00201":       "JUEA-00201",
+		"tenants/current/festResults/OPAK-02101": "OPAK-02101",
+		Tenant + "/fests/JUEA-00201/result":      "JUEA-00201",
+		Tenant + "/festSchedules/JUEA-00201":     "",
+		"":                                       "",
+	}
+	for in, want := range cases {
+		if got := festOfResultName(in); got != want {
+			t.Fatalf("festOfResultName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

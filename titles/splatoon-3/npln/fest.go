@@ -107,7 +107,7 @@ func getFestResult(_ any, ss grpc.ServerStream) error {
 	if err := ss.RecvMsg(req); err != nil {
 		return err
 	}
-	fid := festOfEntryName(req.GetName())
+	fid := festOfResultName(req.GetName())
 	if fid != "" {
 		if res, ok := Fests.BuildFestResult(req.GetName(), fid, time.Now().UTC()); ok {
 			return ss.SendMsg(res)

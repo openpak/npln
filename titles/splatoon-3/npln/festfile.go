@@ -673,6 +673,18 @@ func festOfEntryName(name string) string {
 	return ""
 }
 
+// festOfResultName pulls {f} out of "tenants/{t}/festResults/{f}" (client parser shape)
+// or "tenants/{t}/fests/{f}/result".
+func festOfResultName(name string) string {
+	p := strings.Split(name, "/")
+	for i := 0; i+1 < len(p); i++ {
+		if p[i] == "festResults" || p[i] == "fests" {
+			return p[i+1]
+		}
+	}
+	return ""
+}
+
 // ---- JSON view for the site ----
 
 type FestView struct {

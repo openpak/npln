@@ -11,6 +11,13 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.18.11 — 2026-12-15
+
+- **Gamesync concurrent sessions, station field preservation, and `GetFestResult` path parsing** (`titles/stardew-valley/npln/`, `titles/splatoon-3/npln/`):
+  - Scope `IssueToken` stale-session eviction to the same `gsid` so a player holding concurrent sessions across different rooms (e.g. Splatoon 3 party room + Matchmaker pool) no longer evicts the other room's active session or triggers `PermissionDenied` on writes.
+  - Preserve server-owned `UserSession` metadata (`uid`, `att`, `tn`, `pgn`, `st`, `ltc`) when a console writes partial fields into `__pus/<uss>` or `__us/<uss>`, and propagate `Team`/`LatencyData` in `IssueToken`, `CreateGameSessionCreationTicket`, and `JoinGameSession`.
+  - Parse both `tenants/{t}/festResults/{f}` and `tenants/{t}/fests/{f}/result` in Splatoon 3 `GetFestResult`.
+
 ## v0.18.10 — 2026-12-15
 
 - **Splatoon 3 structured UGC anomaly marker** (`titles/splatoon-3/npln/`, prds#366):

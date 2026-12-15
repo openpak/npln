@@ -319,3 +319,150 @@ func TestGamesyncRefereeAuth(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 }
+
+// A player holding two concurrent Gamesync sessions in different rooms (e.g. Splatoon 3's
+// join_room_4_no_referee_config party session plus a Matchmaker pool session) must keep both
+// active: IssueToken for room 2 must not evict room 1 or trigger PermissionDenied on room 1's
+// writes, while re-entering the same room still replaces the prior user session entry.
+func TestGamesyncConcurrentSessionsPerPlayer(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	mm := newSessionServer()
+	mm.sessions["room1"] = &mmpb.GameSession{Name: Tenant + "/gameSessions/room1", State: mmpb.GameSession_ACTIVE}
+	mm.sessions["room2"] = &mmpb.GameSession{Name: Tenant + "/gameSessions/room2", State: mmpb.GameSession_ACTIVE}
+	mm.pools["room2"] = "regular\x00\x00"
+	uss1 := "11111111-aaaa-1111"
+	uss2 := "22222222-bbbb-2222"
+	uss1Rejoin := "33333333-cccc-3333"
+	mm.members["room1"] = []*mmpb.UserSession{
+		{Name: Tenant + "/gameSessions/room1/userSessions/" + uss1, User: Tenant + "/users/u-p1"},
+	}
+	mm.members["room2"] = []*mmpb.UserSession{
+		{Name: Tenant + "/gameSessions/room2/userSessions/" + uss2, User: Tenant + "/users/u-p1"},
+	}
+
+	g := newGamesync(mm)
+	tok1 := mintSessionToken("u-p1", Tenant, Tenant+"/gameSessions/room1", Tenant+"/gameSessions/room1/userSessions/"+uss1, "", "{}", "{}")
+	tok2 := mintSessionToken("u-p1", Tenant, Tenant+"/gameSessions/room2", Tenant+"/gameSessions/room2/userSessions/"+uss2, "", "{}", "{}")
+
+	res1, err := g.IssueToken(context.Background(), &gspb.IssueTokenRequest{
+		UserSession:        Tenant + "/gameSessions/room1/userSessions/" + uss1,
+		MatchmakingIdToken: tok1,
+	})
+	if err != nil {
+		t.Fatalf("IssueToken room1: %v", err)
+	}
+	res2, err := g.IssueToken(context.Background(), &gspb.IssueTokenRequest{
+		UserSession:        Tenant + "/gameSessions/room2/userSessions/" + uss2,
+		MatchmakingIdToken: tok2,
+	})
+	if err != nil {
+		t.Fatalf("IssueToken room2: %v", err)
+	}
+
+	ctx1 := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+res1.GetToken().GetAccessToken()))
+	ctx2 := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+res2.GetToken().GetAccessToken()))
+
+	// Both sessions remain active and authorized for writes.
+	if _, err := g.WriteDocuments(ctx1, &gspb.WriteDocumentsRequest{
+		WriteOperations: []*gspb.WriteOperation{gsUpdateOp("docs/__pgn/All/__pus/"+uss1, &commonpb.MapValue{Fields: map[string]*commonpb.Value{"d": gsStr("party")}})},
+	}); err != nil {
+		t.Fatalf("room1 write rejected after room2 IssueToken: %v", err)
+	}
+	if _, err := g.WriteDocuments(ctx2, &gspb.WriteDocumentsRequest{
+		WriteOperations: []*gspb.WriteOperation{gsUpdateOp("docs/__pgn/All/__pus/"+uss2, &commonpb.MapValue{Fields: map[string]*commonpb.Value{"d": gsStr("match")}})},
+	}); err != nil {
+		t.Fatalf("room2 write failed: %v", err)
+	}
+
+	// Re-entering the same room replaces the prior entry in that room without disturbing room2.
+	mm.members["room1"] = []*mmpb.UserSession{
+		{Name: Tenant + "/gameSessions/room1/userSessions/" + uss1Rejoin, User: Tenant + "/users/u-p1"},
+	}
+	tok1Rejoin := mintSessionToken("u-p1", Tenant, Tenant+"/gameSessions/room1", Tenant+"/gameSessions/room1/userSessions/"+uss1Rejoin, "", "{}", "{}")
+	if _, err := g.IssueToken(context.Background(), &gspb.IssueTokenRequest{
+		UserSession:        Tenant + "/gameSessions/room1/userSessions/" + uss1Rejoin,
+		MatchmakingIdToken: tok1Rejoin,
+	}); err != nil {
+		t.Fatalf("IssueToken room1 rejoin: %v", err)
+	}
+	if g.lookup(uss1) != nil {
+		t.Fatal("stale entry in same room was not evicted on rejoin")
+	}
+	if g.lookup(uss2) == nil {
+		t.Fatal("unrelated room2 session was evicted on room1 rejoin")
+	}
+	if _, err := g.WriteDocuments(ctx1, &gspb.WriteDocumentsRequest{
+		WriteOperations: []*gspb.WriteOperation{gsUpdateOp("docs/__pgn/All/__pus/"+uss1, &commonpb.MapValue{Fields: map[string]*commonpb.Value{"d": gsStr("stale")}})},
+	}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("stale room1 session write: got %v, want PermissionDenied", err)
+	}
+	if _, err := g.WriteDocuments(ctx2, &gspb.WriteDocumentsRequest{
+		WriteOperations: []*gspb.WriteOperation{gsUpdateOp("docs/__pgn/All/__pus/"+uss2, &commonpb.MapValue{Fields: map[string]*commonpb.Value{"d": gsStr("still-alive")}})},
+	}); err != nil {
+		t.Fatalf("room2 write failed after room1 rejoin: %v", err)
+	}
+}
+
+// Partial client writes to __pus/<uss> or __us/<uss> must preserve server-owned UserSession
+// metadata (uid, att, tn, pgn, st, ltc) and assigned station IDs instead of wiping them.
+func TestGamesyncPartialStationWritePreservesUserSessionFields(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	mm := newSessionServer()
+	uss := "44444444-dddd-4444"
+	mm.sessions["pool1"] = &mmpb.GameSession{Name: Tenant + "/gameSessions/pool1", State: mmpb.GameSession_ACTIVE}
+	mm.members["pool1"] = []*mmpb.UserSession{{
+		Name: Tenant + "/gameSessions/pool1/userSessions/" + uss,
+		User: Tenant + "/users/u-p1",
+		Team: "alpha",
+		Attributes: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"PlayerName": gsStr("Inkling"),
+		}},
+	}}
+
+	g := newGamesync(mm)
+	idTok := mintSessionToken("u-p1", Tenant, Tenant+"/gameSessions/pool1", Tenant+"/gameSessions/pool1/userSessions/"+uss, "alpha", `{"PlayerName":{"type":"string","value":"Inkling"}}`, "{}")
+	issued, err := g.IssueToken(context.Background(), &gspb.IssueTokenRequest{
+		UserSession:        Tenant + "/gameSessions/pool1/userSessions/" + uss,
+		MatchmakingIdToken: idTok,
+	})
+	if err != nil {
+		t.Fatalf("IssueToken: %v", err)
+	}
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+issued.GetToken().GetAccessToken()))
+	pusName := "docs/__pgn/All/__pus/" + uss
+
+	// Client writes only Pia station fields plus placeholder upcsid=0 and empty att/uid.
+	if _, err := g.WriteDocuments(ctx, &gspb.WriteDocumentsRequest{
+		WriteOperations: []*gspb.WriteOperation{
+			gsUpdateOp(pusName, &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+				"d":      gsStr("station-blob"),
+				"upcsid": gsInt(0),
+				"uid":    gsStr(""),
+				"att":    gsMap(nil),
+			}}),
+		},
+	}); err != nil {
+		t.Fatalf("WriteDocuments: %v", err)
+	}
+
+	got, err := g.GetDocument(ctx, &gspb.GetDocumentRequest{Name: pusName})
+	if err != nil {
+		t.Fatalf("GetDocument: %v", err)
+	}
+	f := got.GetFields().GetFields()
+	if f["uid"].GetStringValue() != "u-p1" {
+		t.Fatalf("uid wiped: got %q, want u-p1", f["uid"].GetStringValue())
+	}
+	if f["tn"].GetStringValue() != "alpha" {
+		t.Fatalf("team lost: got %q, want alpha", f["tn"].GetStringValue())
+	}
+	if f["pgn"].GetStringValue() != "All" || f["st"].GetIntegerValue() != 2 {
+		t.Fatalf("pgn/st lost: pgn=%q st=%d", f["pgn"].GetStringValue(), f["st"].GetIntegerValue())
+	}
+	if gotName := f["att"].GetMapValue().GetFields()["PlayerName"].GetStringValue(); gotName != "Inkling" {
+		t.Fatalf("att.PlayerName wiped: got %q, want Inkling", gotName)
+	}
+	if f["upcsid"].GetIntegerValue() != 1 || f["d"].GetStringValue() != "station-blob" {
+		t.Fatalf("station fields mismatch: upcsid=%d d=%q", f["upcsid"].GetIntegerValue(), f["d"].GetStringValue())
+	}
+}
