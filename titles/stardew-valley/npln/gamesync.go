@@ -23,12 +23,15 @@ import (
 	"encoding/json"
 	"log"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -50,51 +53,78 @@ type gsSession struct {
 type watcher struct {
 	gsid string
 	wake chan struct{}
-	// push delivers one document to this stream if (and only if) its content changed since the
-	// last delivery on that target. Nintendo emits a document change ONCE per change; re-pushing
-	// unchanged mailbox documents (docs/__pgn/All/__stu/<uss>) made the consoles re-process old
-	// messages and answer each duplicate — a feedback loop measured at hundreds of writes/s.
-	// force (the write path, mailbox documents only) delivers even when the bytes are unchanged:
-	// Pia re-writes an unacked roster verbatim once a second, and a joiner that dropped the first
-	// copy (participant list not yet processed) needs the retransmit, or it times out (2318-1201).
-	push    func(tid, kind, name string, m *commonpb.MapValue, force bool) error
-	tmu     *sync.Mutex
-	targets map[string]*target
+	// Registration and enqueueing happen under g.mu. Only the stream owner
+	// sends responses, so a slow peer cannot reorder writes or hold g.mu.
+	targets  map[string]*target
+	events   chan watchEvent
+	overflow chan struct{}
 }
 
 type target struct {
 	tid, coll string
 	docs      []string
+	explicit  bool
 }
 
-// deliver pushes a just-written (kind UPDATED) or just-removed (kind DELETED) document, once, to
-// every stream of the farm that watches it (by name, or through a collection target). Caller holds
-// g.mu. DELETED matters: the host's Pia session keeps a departed joiner as a ghost station (and
-// keeps writing NAT-traversal messages into its dead mailbox) until it sees the participant's
-// __pus document go away, and every later joiner then gets no roster and times out (2318-1201).
+type watchEvent struct {
+	target     *target
+	kind, name string
+	fields     *commonpb.MapValue
+}
+
+// deliver queues each write once, including identical mailbox retransmissions.
+// The caller holds g.mu. Stored fields are immutable after publication.
 func (g *gamesyncServer) deliver(gsid, name, kind string, m *commonpb.MapValue) {
 	for w := range g.watchers {
-		if w.gsid != gsid || w.push == nil || w.tmu == nil {
+		if w.gsid != gsid {
 			continue
 		}
-		w.tmu.Lock()
-		var hits []string
 		for _, t := range w.targets {
-			if t.coll != "" && strings.HasPrefix(name, t.coll+"/") {
-				hits = append(hits, t.tid)
+			inCollection := t.coll != "" && strings.HasPrefix(name, t.coll+"/")
+			if !inCollection && !slices.Contains(t.docs, name) {
+				continue
 			}
-			for _, d := range t.docs {
-				if d == name {
-					hits = append(hits, t.tid)
+			select {
+			case w.events <- watchEvent{t, kind, name, m}:
+			default:
+				// Resubscribe rather than silently losing a signaling message.
+				select {
+				case w.overflow <- struct{}{}:
+				default:
 				}
 			}
 		}
-		w.tmu.Unlock()
-		force := kind == "UPDATED" && strings.Contains(name, "/__stu/")
-		for _, tid := range hits {
-			go w.push(tid, kind, name, m, force) //nolint:errcheck // stream errors end the stream itself
-		}
 	}
+}
+
+// registerCircle takes the initial snapshot and installs the subscription
+// in the same critical section. A concurrent write is either in the snapshot
+// or queued after it. Only published stations belong to the Union Circle
+// roster: a deleted station may still have an open transport for a while.
+func (g *gamesyncServer) registerCircle(w *watcher, t *target, uss string) []watchEvent {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var initial []watchEvent
+	if strings.HasSuffix(t.coll, "/__pus") {
+		for _, s := range g.participantsLocked(w.gsid) {
+			name := t.coll + "/" + s.uss
+			if m := g.store[w.gsid+"|"+name]; m != nil {
+				initial = append(initial, watchEvent{t, "EXIST", name, g.withStationLocked(w.gsid, s.uss, m)})
+			}
+		}
+	} else if t.coll == "" && len(t.docs) == 1 && strings.Contains(t.docs[0], "/__stu/") && lastSeg(t.docs[0]) == uss {
+		name := t.docs[0]
+		m := g.store[w.gsid+"|"+name]
+		if m == nil {
+			m = stateUserFields(g.sess[uss], uss)
+		}
+		initial = append(initial, watchEvent{t, "EXIST", name, m})
+	} else {
+		return nil
+	}
+	t.explicit = true
+	w.targets[t.tid] = t
+	return initial
 }
 
 type gamesyncServer struct {
@@ -172,6 +202,10 @@ func (g *gamesyncServer) lookup(uss string) *gsSession {
 func (g *gamesyncServer) participants(gsid string) []*gsSession {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	return g.participantsLocked(gsid)
+}
+
+func (g *gamesyncServer) participantsLocked(gsid string) []*gsSession {
 	var out []*gsSession
 	for _, s := range g.sess {
 		if s.gsid == gsid {
@@ -327,11 +361,7 @@ func (g *gamesyncServer) fields(name, streamUss string) *commonpb.MapValue {
 	return &commonpb.MapValue{Fields: map[string]*commonpb.Value{"id": gsStr("")}}
 }
 
-// withStation relays a participant's Pia station blob (`pl`, written by the console into its own
-// docs/__pgn/All/__stu/<uss>) into that participant's member document, which every other
-// participant watches through the __pus collection. Nintendo's captures show consoles reading
-// back station blobs they never wrote, so the server merges peers' blobs into watched documents;
-// without it each console knows only itself and the mesh join times out at "connecting".
+// withStation fills in the server-assigned station IDs without exposing mailbox messages.
 func (g *gamesyncServer) withStation(gsid, uss string, m *commonpb.MapValue) *commonpb.MapValue {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -342,14 +372,13 @@ func (g *gamesyncServer) withStation(gsid, uss string, m *commonpb.MapValue) *co
 // through here — the initial listing, the wake re-pushes AND the write-path delivery — so a
 // peer never sees the console's placeholder ids, not even for one push.
 func (g *gamesyncServer) withStationLocked(gsid, uss string, m *commonpb.MapValue) *commonpb.MapValue {
-	st := g.store[gsid+"|docs/__pgn/All/__stu/"+uss]
 	out := mergeFields(nil, m)
 	// The session ids are server-owned. A console writes its own member document with
 	// upcsid=0 (later an empty map) and only ucsid/ussid set; Pia's NplnPlugin keys the
 	// NAT/TURN station tables on upcsid (the lowest one is the host), so a peer served the
 	// console's placeholder builds a station with id 0, never sets up its relay to the host,
 	// and the join times out at WaitSetupRelayAddress (2318-1201). Overlay the rank.
-	if s := g.sess[uss]; s != nil && s.rank > 0 {
+	if s := g.sess[uss]; s != nil && s.gsid == gsid && s.rank > 0 {
 		r := gsInt(int64(s.rank))
 		out.Fields["ussid"], out.Fields["ucsid"], out.Fields["upcsid"] = r, r, r
 	}
@@ -358,7 +387,6 @@ func (g *gamesyncServer) withStationLocked(gsid, uss string, m *commonpb.MapValu
 	// Merging its `pl` into the member document handed a rejoining console the previous
 	// joiner's last message glued onto the host's entry, and the roster was then dropped
 	// (measured 2026-09-04 21:27: identical listings except for that field). Never merge it.
-	_ = st
 	return out
 }
 
@@ -475,28 +503,29 @@ func (g *gamesyncServer) KeepUserSession(stream grpc.BidiStreamingServer[gspb.Ke
 	ctx := stream.Context()
 	streamUss := callerUss(ctx)
 	log.Printf("[GS] KeepUserSession opened uss=%s", redact.Tag(streamUss))
-	var sendMu sync.Mutex
-	send := func(r *gspb.KeepUserSessionResponse) error {
-		sendMu.Lock()
-		defer sendMu.Unlock()
-		return stream.Send(r)
-	}
-
-	var tmu sync.Mutex
+	send := stream.Send
 	targets := map[string]*target{}
-	w := &watcher{wake: make(chan struct{}, 8)}
+	w := &watcher{
+		wake: make(chan struct{}, 1), targets: targets,
+		events: make(chan watchEvent, 256), overflow: make(chan struct{}, 1),
+	}
 	if s := g.lookup(streamUss); s != nil {
 		w.gsid = s.gsid
 	}
-	var lastMu sync.Mutex
 	last := map[string][]byte{} // tid|name -> deterministic bytes of the last delivered fields
-	w.push = func(tid, kind, name string, m *commonpb.MapValue, force bool) error {
+	push := func(tid, kind, name string, m *commonpb.MapValue, force bool) error {
 		b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(m)
 		k := tid + "|" + name
-		lastMu.Lock()
-		same := !force && kind == "UPDATED" && string(last[k]) == string(b)
-		last[k] = b
-		lastMu.Unlock()
+		prev, seen := last[k]
+		same := seen && !force && kind == "UPDATED" && string(prev) == string(b)
+		if kind == "DELETED" {
+			if titleOptions.UnionCircle && !seen && strings.Contains(name, "/__pus/") {
+				return nil
+			}
+			delete(last, k)
+		} else {
+			last[k] = b
+		}
 		if same {
 			return nil
 		}
@@ -517,6 +546,7 @@ func (g *gamesyncServer) KeepUserSession(stream grpc.BidiStreamingServer[gspb.Ke
 		g.mu.Lock()
 		delete(g.watchers, w)
 		gone := g.sess[streamUss]
+		delete(g.store, w.gsid+"|docs/__pgn/All/__stu/"+streamUss)
 		delete(g.sess, streamUss) // the stream IS the session: closed stream = player gone
 		for _, n := range []string{"docs/__pgn/All/__pus/" + streamUss, "docs/__us/" + streamUss} {
 			delete(g.store, w.gsid+"|"+n)
@@ -530,41 +560,74 @@ func (g *gamesyncServer) KeepUserSession(stream grpc.BidiStreamingServer[gspb.Ke
 		log.Printf("[GS] KeepUserSession closed uss=%s", redact.Tag(streamUss))
 	}()
 
-	// re-push every watched document when the farm changes (a write, a join, a leave)
+	// gRPC permits one reader and one writer. Route all responses through
+	// this loop, including the initial listing and the periodic refresh.
+	requests := make(chan *gspb.KeepUserSessionRequest)
+	stop := make(chan struct{})
+	defer close(stop)
 	go func() {
-		t := time.NewTicker(3 * time.Second)
-		defer t.Stop()
+		defer close(requests)
 		for {
-			select {
-			case <-ctx.Done():
+			req, err := stream.Recv()
+			if err != nil {
 				return
-			case <-t.C:
-			case <-w.wake:
 			}
-			tmu.Lock()
-			list := make([]*target, 0, len(targets))
-			for _, t := range targets {
-				list = append(list, t)
-			}
-			tmu.Unlock()
-			for _, t := range list {
-				names := t.docs
-				if t.coll != "" {
-					names = g.collectionDocs(t.coll, streamUss)
-				}
-				for _, n := range names {
-					if w.push(t.tid, "UPDATED", n, g.fields(n, streamUss), false) != nil {
-						return
-					}
-				}
+			select {
+			case requests <- req:
+			case <-stop:
+				return
 			}
 		}
 	}()
-
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop()
+	refresh := func() error {
+		for _, t := range targets {
+			if t.explicit {
+				continue
+			}
+			names := t.docs
+			if t.coll != "" {
+				names = g.collectionDocs(t.coll, streamUss)
+			}
+			for _, n := range names {
+				if err := push(t.tid, "UPDATED", n, g.fields(n, streamUss), false); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
 	for {
-		req, err := stream.Recv()
-		if err != nil {
+		var req *gspb.KeepUserSessionRequest
+		select {
+		case <-ctx.Done():
 			return nil
+		case <-w.overflow:
+			return status.Error(codes.Unavailable, "GameSync subscriber fell behind")
+		case e := <-w.events:
+			if targets[e.target.tid] != e.target {
+				continue
+			}
+			force := e.kind == "UPDATED" && strings.Contains(e.name, "/__stu/")
+			if err := push(e.target.tid, e.kind, e.name, e.fields, force); err != nil {
+				return err
+			}
+			continue
+		case <-ticker.C:
+			if err := refresh(); err != nil {
+				return err
+			}
+			continue
+		case <-w.wake:
+			if err := refresh(); err != nil {
+				return err
+			}
+			continue
+		case req = <-requests:
+			if req == nil {
+				return nil
+			}
 		}
 		if e := req.GetEcho(); e != "" {
 			if err := send(&gspb.KeepUserSessionResponse{ResponseType: &gspb.KeepUserSessionResponse_Echo{Echo: e}}); err != nil {
@@ -580,15 +643,28 @@ func (g *gamesyncServer) KeepUserSession(stream grpc.BidiStreamingServer[gspb.Ke
 				t.docs = d.GetDocuments()
 			}
 			if c := tg.GetCollection(); c != nil {
-				t.coll = c.GetCollection()
+				t.coll = strings.TrimRight(c.GetCollection(), "/")
 			}
 			log.Printf("[GS] update_target %s docs=%d collection=%s", redact.Tag(tid), len(t.docs), redact.Tag(t.coll))
 			if titleOptions.Referee {
 				log.Printf("[GS] watch %s docs=%d", nameShape(t.coll), len(t.docs))
 			}
-			_ = send(targetChange(tid, gspb.TargetChange_UPDATED))
+			if err := send(targetChange(tid, gspb.TargetChange_UPDATED)); err != nil {
+				return err
+			}
+			var initial []watchEvent
+			if titleOptions.UnionCircle {
+				initial = g.registerCircle(w, t, streamUss)
+			}
+			for _, e := range initial {
+				if err := push(tid, e.kind, e.name, e.fields, false); err != nil {
+					return err
+				}
+			}
 			names := t.docs
-			if t.coll != "" {
+			if t.explicit {
+				names = nil
+			} else if t.coll != "" {
 				names = g.collectionDocs(t.coll, streamUss)
 			}
 			if titleOptions.Referee {
@@ -599,7 +675,7 @@ func (g *gamesyncServer) KeepUserSession(stream grpc.BidiStreamingServer[gspb.Ke
 				log.Printf("[GS] watch %s lists %v", nameShape(t.coll), shapes)
 			}
 			for _, n := range names {
-				if err := w.push(tid, "EXIST", n, g.fields(n, streamUss), false); err != nil {
+				if err := push(tid, "EXIST", n, g.fields(n, streamUss), false); err != nil {
 					return err
 				}
 			}
@@ -607,18 +683,26 @@ func (g *gamesyncServer) KeepUserSession(stream grpc.BidiStreamingServer[gspb.Ke
 			if err := send(targetChange(tid, gspb.TargetChange_LISTED)); err != nil {
 				return err
 			}
-			tmu.Lock()
-			targets[tid] = t
-			tmu.Unlock()
-			w.tmu, w.targets = &tmu, targets
+			if !t.explicit {
+				g.mu.Lock()
+				targets[tid] = t
+				g.mu.Unlock()
+			}
 			continue
 		}
 		if dt := req.GetDeleteTarget(); dt != nil {
 			tid := lastSeg(dt.GetName())
-			tmu.Lock()
+			g.mu.Lock()
 			delete(targets, tid)
-			tmu.Unlock()
-			_ = send(targetChange(tid, gspb.TargetChange_DELETED))
+			g.mu.Unlock()
+			for k := range last {
+				if strings.HasPrefix(k, tid+"|") {
+					delete(last, k)
+				}
+			}
+			if err := send(targetChange(tid, gspb.TargetChange_DELETED)); err != nil {
+				return err
+			}
 		}
 	}
 }

@@ -15,6 +15,7 @@ var Title = stardewset.Title("pokemon-scarlet-violet", TitleID, ":21102", ":2110
 	AlternateAppID:   "01008f6008c5e000",
 	Matchmaker:       true, // Link Battle starts with CreateMatchmakingTicket.
 	CallerFirst:      true, // These clients use the first matched user session for GameSync.
+	UnionCircle:      true,
 	ConfigProperties: true, // Report the requested matchmaking config in GameSync.
 	UGC:              true, // Violet reads a player document immediately after IssueToken.
 })

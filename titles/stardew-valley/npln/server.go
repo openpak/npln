@@ -179,6 +179,9 @@ type Options struct {
 	// gamesync `mcn` the session's own config name instead of Stardew's "Farm4Player".
 	ConfigProperties bool
 
+	// UnionCircle uses explicit roster writes and ordered peer messages.
+	UnionCircle bool
+
 	// The services beyond Stardew's set, each registered only for a title that asks for it (a
 	// title without one keeps logging UNIMPLEMENTED for it, as before):
 	// CallerFirst puts the local player first in the ticket result, without changing room order.

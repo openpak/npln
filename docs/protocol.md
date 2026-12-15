@@ -51,3 +51,22 @@ For Scarlet and Violet, the first entry in `matched_user_sessions` belongs
 to the requesting player. Only that entry can include the requested token.
 The shared room roster keeps its original order. This applies to matchmaking
 tickets and leaves Union Circle room codes unchanged.
+
+## Union Circle
+
+GameSync serializes notifications per stream. If a subscriber falls behind
+by more than 256 pending updates, the stream returns `Unavailable` so the
+client can reconnect and subscribe again. A slow receiver cannot block
+writes to another player.
+
+Scarlet and Violet subscribe to the published player roster (`__pus`) and
+each player's signaling mailbox (`__stu`). The initial snapshot and the
+subscription share one lock. Subsequent changes come from writes, including
+intentional retries of identical messages. Background refreshes skip these
+targets so they cannot replay an old message or restore a departed guest
+while the old connection closes.
+
+For a hardware check, use a fresh circle code, confirm both players can
+enter the world, then have the guest leave and rejoin. Repeat with the
+host and guest reversed. A successful room lookup or join alone does
+not verify the peer connection.
