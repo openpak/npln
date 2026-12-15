@@ -116,3 +116,79 @@ func checkDrawingRPC(t *testing.T, ctx context.Context, cc *grpc.ClientConn) {
 		t.Fatal(err)
 	}
 }
+
+func TestPicturePostAndSideOrderBatches(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/key")
+	u := newUGCStore(t.TempDir() + "/store")
+	me, other := bearerCtx(1, "u-me"), bearerCtx(2, "u-other")
+	const root = "tenants/current/documents/"
+	const post = pictureCollection + "01234567-89ab-4cde-8123-456789abcdef"
+	const stats = "users/u-me/sideOrder/stats"
+	update := func(p string) *ugcpb.WriteOperation {
+		return &ugcpb.WriteOperation{OperationType: &ugcpb.WriteOperation_UpdateDocument{UpdateDocument: &ugcpb.UpdateDocumentRequest{Document: &ugcpb.Document{Name: root + p}}}}
+	}
+	unset := func(p string) *ugcpb.WriteOperation {
+		return &ugcpb.WriteOperation{OperationType: &ugcpb.WriteOperation_UnsetAttachment{UnsetAttachment: &ugcpb.UnsetAttachmentRequest{Parent: root + p}}}
+	}
+	imp := func(p string) *ugcpb.WriteOperation {
+		return &ugcpb.WriteOperation{OperationType: &ugcpb.WriteOperation_ImportAttachment{ImportAttachment: &ugcpb.ImportAttachmentRequest{Parent: p, Uri: "test-grant"}}}
+	}
+	del := &ugcpb.WriteOperation{OperationType: &ugcpb.WriteOperation_DeleteDocument{DeleteDocument: &ugcpb.DeleteDocumentRequest{Name: root + post}}}
+	commit := func(ctx context.Context, want codes.Code, ops ...*ugcpb.WriteOperation) {
+		t.Helper()
+		r, err := u.CommitDocuments(ctx, &ugcpb.CommitDocumentsRequest{WriteOperations: ops})
+		if status.Code(err) != want || (err == nil && len(r.WriteResults) != len(ops)) {
+			t.Fatalf("got %v, want %v (%d results)", err, want, len(r.GetWriteResults()))
+		}
+	}
+	grant := func(uid string) {
+		u.uploads = map[string]*pendingUpload{"test-grant": {owner: uid, body: []byte("ink"), expires: time.Now().Add(time.Minute)}}
+	}
+	grant("u-me")
+	commit(me, codes.PermissionDenied, imp(root+pictureCollection+"bad"))
+	commit(me, codes.PermissionDenied, imp("tenants/other/documents/"+post))
+	commit(other, codes.PermissionDenied, update(post), imp(root+post))
+	commit(me, codes.NotFound, update(post), imp(root+post), unset("users/u-me/other"))
+	if len(u.docs) != 0 || len(u.uploads) != 1 {
+		t.Fatal("failed commit leaked owner or consumed grant")
+	}
+	commit(me, codes.OK, update("users/u-me/drawing"), update(post), imp(root+post))
+	if len(u.uploads) != 0 || strings.Contains(docKind(post), "01234567") {
+		t.Fatal("grant or log redaction")
+	}
+	u = newUGCStore(u.file)
+	if pictureOwner(u.docs[pictureOwnerPrefix+post]) != "u-me" || u.docs[attachmentPrefix+post] == nil {
+		t.Fatal("lost drawing ownership")
+	}
+	grant("u-other")
+	commit(other, codes.PermissionDenied, imp(root+post))
+	commit(other, codes.PermissionDenied, update(post))
+	commit(other, codes.PermissionDenied, del)
+	commit(other, codes.PermissionDenied, &ugcpb.WriteOperation{OperationType: &ugcpb.WriteOperation_TransformDocument{TransformDocument: &ugcpb.TransformDocumentRequest{Name: root + post}}})
+	// A drawing on a shared path counts toward the same quota as private attachments.
+	for i := 0; i < 8; i++ {
+		key := attachmentPrefix + "users/u-me/quota/" + string(rune('a'+i))
+		u.docs[key] = attachmentDoc(key, make([]byte, ugcMaxDoc))
+	}
+	commit(me, codes.ResourceExhausted, update(stats))
+	for key := range u.docs {
+		if strings.Contains(key, "/quota/") {
+			delete(u.docs, key)
+		}
+	}
+	commit(other, codes.PermissionDenied, unset(stats))
+	commit(me, codes.OK, update(stats), unset(stats), update(stats), update(stats), update(stats), update(stats))
+	commit(me, codes.NotFound, unset(stats+"Extra"))
+	u.eraseUsers(map[string]bool{"u-me": true})
+	if len(newUGCStore(u.file).docs) != 0 {
+		t.Fatal("erasure left picture data")
+	}
+	u.docs[post] = &ugcpb.Document{Name: post}
+	commit(other, codes.PermissionDenied, imp(root+post))
+	delete(u.docs, post)
+	commit(other, codes.OK, update(post), imp(root+post))
+	commit(other, codes.OK, del)
+	if len(u.docs) != 0 {
+		t.Fatal("delete left picture data")
+	}
+}

@@ -177,6 +177,18 @@ func (u *ugcStore) eraseUsers(set map[string]bool) int {
 			delete(u.uploads, key)
 		}
 	}
+	for key, d := range u.docs {
+		if !strings.HasPrefix(key, pictureOwnerPrefix) || !set[pictureOwner(d)] {
+			continue
+		}
+		path := strings.TrimPrefix(key, pictureOwnerPrefix)
+		for _, k := range []string{key, path, attachmentPrefix + path} {
+			if _, exists := u.docs[k]; exists {
+				delete(u.docs, k)
+				n++
+			}
+		}
+	}
 	for path := range u.docs {
 		if pathHasUser(path, set) {
 			delete(u.docs, path)

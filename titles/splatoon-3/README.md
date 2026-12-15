@@ -90,7 +90,13 @@ The console uses the existing retail share hostname for the upload.
 The title accepts non-resumable uploads up to 256 KiB. URLs expire after five
 minutes. A successful document commit consumes the URL and saves the attachment
 with the player's UGC data. Pending uploads are lost on restart. Attachment
-storage is limited to 2 MiB per player and 64 MiB per store. Missing
+storage is limited to 2 MiB per player and 64 MiB per store. Canola picture
+posts use a UUID in place of a user path. The first successful write binds
+that post to its creator. Only that account may import its upload or change
+the post. Erasing the account removes the post, ownership record and drawing.
+
+Clearing an absent attachment on the caller's own Side Order stats succeeds
+so the rest of the batch can commit. Other missing
 attachments rejected by `UnsetAttachment` (`force=false`) return Nintendo's
 `NError` not-found detail, and rejected `CommitDocuments` operations log the
 operation index, kind, user-redacted path, and rejection reason without payload

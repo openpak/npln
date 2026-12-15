@@ -11,6 +11,12 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.18.12 — 2026-12-15
+
+- Splatoon 3 accepts Canola picture imports with durable creator ownership and
+  clears missing Side Order stats attachments idempotently. Picture IDs are
+  redacted in document logs. Upload grants and staged changes roll back together.
+
 ## v0.18.11 — 2026-12-15
 
 - **Gamesync concurrent sessions, station field preservation, and `GetFestResult` path parsing** (`titles/stardew-valley/npln/`, `titles/splatoon-3/npln/`):

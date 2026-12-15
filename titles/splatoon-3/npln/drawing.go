@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -22,6 +23,19 @@ import (
 // The applet has already posted to OpenVerse. This is the game's separate
 // attachment. Never fetch a client-supplied import URI from the network.
 const uploadBase = "https://web-lp1.share.srv.nintendo.net/_openpak/s3/"
+const pictureOwnerPrefix = "\x00picture-owner/"
+const pictureCollection = "services/toyohr/interfaces/canola/picturePosts/"
+
+var pictureID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+func picturePost(path string) bool {
+	return strings.HasPrefix(path, pictureCollection) && pictureID.MatchString(strings.TrimPrefix(path, pictureCollection))
+}
+
+func pictureOwner(d *ugcpb.Document) string {
+	return d.GetFields().GetFields()["owner"].GetStringValue()
+}
+
 const attachmentPrefix = "\x00attachment/"
 
 type pendingUpload struct {
@@ -124,15 +138,20 @@ func (u *ugcStore) receiveDrawing(w http.ResponseWriter, r *http.Request) {
 
 // Keep the bytes in the same atomic snapshot as the parent. The reserved
 // prefix cannot be addressed via splitDoc. Erasure still sees users/<uid>.
-func attachmentPath(uid, name string) (string, error) {
+func attachmentPath(uid, name string, authorizePicture func(string, string) bool) (string, error) {
 	prefix, path, err := splitDoc(name)
 	if err != nil {
 		return "", err
 	}
-	if resolveTenant(strings.TrimSuffix(prefix, ugcDocsPart)) != Tenant || !mayWrite(uid, path) || !pathHasUser(path, map[string]bool{uid: true}) {
-		return "", status.Error(codes.PermissionDenied, "not your attachment")
+	if authorizePicture != nil && picturePost(path) {
+		if authorizePicture(prefix, path) {
+			return attachmentPrefix + path, nil
+		}
+	} else if resolveTenant(strings.TrimSuffix(prefix, ugcDocsPart)) == Tenant && mayWrite(uid, path) && pathHasUser(path, map[string]bool{uid: true}) {
+		return attachmentPrefix + path, nil
 	}
-	return attachmentPrefix + path, nil
+
+	return "", status.Error(codes.PermissionDenied, "not your attachment")
 }
 
 func attachmentDoc(path string, b []byte) *ugcpb.Document {

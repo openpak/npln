@@ -158,6 +158,9 @@ func named(d *ugcpb.Document, prefix, path string) *ugcpb.Document {
 
 // docKind is a document path for the log, with user ids replaced.
 func docKind(path string) string {
+	if strings.HasPrefix(path, pictureCollection) {
+		return pictureCollection + "<post>"
+	}
 	seg := strings.Split(path, "/")
 	out := []string{}
 	for i, s := range seg {
@@ -262,6 +265,27 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 		}
 		return u.docs[p]
 	}
+	// Picture posts have a UUID instead of users/<uid>. Keep their creator in
+	// a private record in the same transaction. Never claim legacy data.
+	authorize := func(prefix, path string) bool {
+		if !picturePost(path) {
+			return mayWrite(uid, path)
+		}
+		if resolveTenant(strings.TrimSuffix(prefix, ugcDocsPart)) != Tenant {
+			return false
+		}
+		key := pictureOwnerPrefix + path
+		if d := get(key); d != nil {
+			return pictureOwner(d) == uid
+		}
+		if get(path) != nil || get(attachmentPrefix+path) != nil {
+			return false
+		}
+		work[key] = &ugcpb.Document{Name: key, Fields: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"owner": {ValueType: &commonpb.Value_StringValue{StringValue: uid}},
+		}}}
+		return true
+	}
 	now := timestamppb.New(time.Now().UTC())
 	resp := &ugcpb.CommitDocumentsResponse{CommitTime: now}
 	var kinds []string
@@ -272,12 +296,12 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 		res := &ugcpb.WriteResult{UpdateTime: now}
 		switch o := op.GetOperationType().(type) {
 		case *ugcpb.WriteOperation_UpdateDocument:
-			_, path, err := splitDoc(o.UpdateDocument.GetDocument().GetName())
+			prefix, path, err := splitDoc(o.UpdateDocument.GetDocument().GetName())
 			if err != nil {
 				logCommitReject(i, totalOps, "update", "", "bad-path")
 				return nil, err
 			}
-			if !mayWrite(uid, path) {
+			if !authorize(prefix, path) {
 				logCommitReject(i, totalOps, "update", path, "not-owner")
 				return nil, status.Error(codes.PermissionDenied, "not your document")
 			}
@@ -309,12 +333,12 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 			work[path] = nd
 			kinds = append(kinds, "update "+docKind(path))
 		case *ugcpb.WriteOperation_DeleteDocument:
-			_, path, err := splitDoc(o.DeleteDocument.GetName())
+			prefix, path, err := splitDoc(o.DeleteDocument.GetName())
 			if err != nil {
 				logCommitReject(i, totalOps, "delete", "", "bad-path")
 				return nil, err
 			}
-			if !mayWrite(uid, path) {
+			if !authorize(prefix, path) {
 				logCommitReject(i, totalOps, "delete", path, "not-owner")
 				return nil, status.Error(codes.PermissionDenied, "not your document")
 			}
@@ -324,14 +348,17 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 			}
 			work[path] = nil
 			work[attachmentPrefix+path] = nil
+			if picturePost(path) {
+				work[pictureOwnerPrefix+path] = nil
+			}
 			kinds = append(kinds, "delete "+docKind(path))
 		case *ugcpb.WriteOperation_TransformDocument:
-			_, path, err := splitDoc(o.TransformDocument.GetName())
+			prefix, path, err := splitDoc(o.TransformDocument.GetName())
 			if err != nil {
 				logCommitReject(i, totalOps, "transform", "", "bad-path")
 				return nil, err
 			}
-			if !mayWrite(uid, path) {
+			if !authorize(prefix, path) {
 				logCommitReject(i, totalOps, "transform", path, "not-owner")
 				return nil, status.Error(codes.PermissionDenied, "not your document")
 			}
@@ -347,7 +374,7 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 			work[path] = nd
 			kinds = append(kinds, "transform "+docKind(path))
 		case *ugcpb.WriteOperation_ImportAttachment:
-			path, err := attachmentPath(uid, o.ImportAttachment.GetParent())
+			path, err := attachmentPath(uid, o.ImportAttachment.GetParent(), authorize)
 			if err != nil {
 				logCommitReject(i, totalOps, "import-attachment", o.ImportAttachment.GetParent(), "bad-parent")
 				return nil, err
@@ -367,7 +394,7 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 			kinds = append(kinds, "import attachment")
 		case *ugcpb.WriteOperation_SetAttachment:
 			r := o.SetAttachment
-			path, err := attachmentPath(uid, r.GetParent())
+			path, err := attachmentPath(uid, r.GetParent(), nil)
 			if err != nil {
 				logCommitReject(i, totalOps, "set-attachment", r.GetParent(), "bad-parent")
 				return nil, err
@@ -383,12 +410,13 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 			work[path] = attachmentDoc(path, r.GetBody())
 			kinds = append(kinds, "set attachment")
 		case *ugcpb.WriteOperation_UnsetAttachment:
-			path, err := attachmentPath(uid, o.UnsetAttachment.GetParent())
+			path, err := attachmentPath(uid, o.UnsetAttachment.GetParent(), nil)
 			if err != nil {
 				logCommitReject(i, totalOps, "unset-attachment", o.UnsetAttachment.GetParent(), "bad-parent")
 				return nil, err
 			}
-			if get(path) == nil && !o.UnsetAttachment.GetForce() {
+			// Side Order clears optional stats even on the first save.
+			if get(path) == nil && !o.UnsetAttachment.GetForce() && path != attachmentPrefix+"users/"+uid+"/sideOrder/stats" {
 				logCommitReject(i, totalOps, "unset-attachment", path, "missing-attachment")
 				return nil, notFound("Attachment", strings.TrimPrefix(path, attachmentPrefix))
 			}
@@ -422,7 +450,7 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 		}
 		size := len(d.GetFields().GetFields()["body"].GetBytesValue())
 		total += size
-		if pathHasUser(path, map[string]bool{uid: true}) {
+		if pathHasUser(path, map[string]bool{uid: true}) || pictureOwner(next[pictureOwnerPrefix+strings.TrimPrefix(path, attachmentPrefix)]) == uid {
 			mine += size
 		}
 	}
