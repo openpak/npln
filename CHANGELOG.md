@@ -11,6 +11,11 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.18.10 — 2026-12-15
+
+- **Splatoon 3 structured UGC anomaly marker** (`titles/splatoon-3/npln/`, prds#366):
+  - Emit `[ANOMALY] code=splat3_ugc_commit_rejected sev=warn audience=dev` whenever `CommitDocuments` rejects a batch so `openpak-logd` aggregates rejected commits into Community Staff → Logs with zero PII.
+
 ## v0.18.9 — 2026-12-15
 
 - **Splatoon 3 UGC `CommitDocuments` diagnostics and `UnsetAttachment` error framing** (`titles/splatoon-3/npln/`, prds#366):

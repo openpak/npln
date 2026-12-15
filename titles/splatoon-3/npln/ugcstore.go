@@ -249,6 +249,7 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 		return nil, status.Error(codes.Unauthenticated, "no bearer token for this call")
 	}
 	if len(req.GetWriteOperations()) > ugcMaxOps {
+		logCommitReject(0, len(req.GetWriteOperations()), "batch", "", "too-many-ops")
 		return nil, status.Error(codes.InvalidArgument, "too many write operations")
 	}
 	u.mu.Lock()
@@ -448,6 +449,7 @@ func logCommitReject(idx, total int, opKind, rawPath, reason string) {
 		p = p[i+len(ugcDocsPart):]
 	}
 	log.Printf("[Ugc] CommitDocuments reject op=%d/%d kind=%s path=%s reason=%s", idx+1, total, opKind, docKind(p), reason)
+	log.Printf("[ANOMALY] code=splat3_ugc_commit_rejected sev=warn audience=dev")
 }
 
 func precondition(p *ugcpb.Precondition, cur *ugcpb.Document) (string, error) {

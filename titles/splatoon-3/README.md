@@ -94,5 +94,6 @@ storage is limited to 2 MiB per player and 64 MiB per store. Missing
 attachments rejected by `UnsetAttachment` (`force=false`) return Nintendo's
 `NError` not-found detail, and rejected `CommitDocuments` operations log the
 operation index, kind, user-redacted path, and rejection reason without payload
-values or user IDs. The plaza selection service still returns an empty list. A
+values or user IDs alongside the structured `[ANOMALY] code=splat3_ugc_commit_rejected sev=warn audience=dev`
+marker for main log aggregation. The plaza selection service still returns an empty list. A
 post on OpenVerse does not establish that the drawing appeared in the plaza.

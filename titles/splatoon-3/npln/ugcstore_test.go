@@ -224,6 +224,9 @@ func TestUgcCommitSixOpNotFoundDiagnostics(t *testing.T) {
 	if !strings.Contains(logs, "op=6/6 kind=unset-attachment path=services/Canola/users/<user>/Posts/1 reason=missing-attachment") {
 		t.Fatalf("unexpected unset-attachment reject log: %q", logs)
 	}
+	if !strings.Contains(logs, "[ANOMALY] code=splat3_ugc_commit_rejected sev=warn audience=dev") {
+		t.Fatalf("missing structured anomaly line in log: %q", logs)
+	}
 	if strings.Contains(logs, "u-secretplayer") {
 		t.Fatalf("raw uid leaked in log: %q", logs)
 	}
