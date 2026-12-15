@@ -42,7 +42,7 @@ type sessionServer struct {
 	mmpb.UnimplementedGameSessionServiceServer
 
 	mu       sync.Mutex
-	tickets  map[string]*mmpb.GameSessionCreationTicket // ticket id -> SUCCEEDED ticket
+	tickets  map[string]*mmpb.GameSessionCreationTicket // ticket id -> creation ticket (PENDING until tracked to SUCCEEDED)
 	sessions map[string]*mmpb.GameSession               // session id -> session (no user_sessions)
 	members  map[string][]*mmpb.UserSession             // session id -> participants
 	aliases  map[string]string                          // short code -> session name
@@ -149,12 +149,23 @@ func (g *sessionServer) addMember(gsid string, us *mmpb.UserSession) (count int3
 	return int32(len(list))
 }
 
+// callerUID returns the authenticated caller's user id from the bearer token, or "".
+func callerUID(ctx context.Context) string {
+	if u, err := callerUser(ctx); err == nil {
+		return lastSeg(u)
+	}
+	return ""
+}
+
 // withMembers renders a session for the wire: user_sessions (field 12) is filled from the live
-// participant list; the stored copy stays bare.
-func (g *sessionServer) withMembers(gsid string) *mmpb.GameSession {
+// participant list; the stored copy stays bare. Password is stripped for non-members.
+func (g *sessionServer) withMembers(gsid, viewerUID string) *mmpb.GameSession {
 	s := proto.Clone(g.sessions[gsid]).(*mmpb.GameSession)
 	s.UserSessions = append([]*mmpb.UserSession(nil), g.members[gsid]...)
 	s.CurrentParticipantCount = int32(len(s.UserSessions))
+	if viewerUID == "" || !hasUID(g.members[gsid], viewerUID) {
+		s.Password = ""
+	}
 	return s
 }
 
@@ -220,7 +231,7 @@ func (g *sessionServer) CreateGameSessionCreationTicket(ctx context.Context, req
 		Name:                ticketName,
 		MatchmakingConfig:   cfg,
 		UserDefinitions:     []*mmpb.UserDefinition{hostUD},
-		State:               mmpb.GameSessionCreationTicket_SUCCEEDED,
+		State:               mmpb.GameSessionCreationTicket_PENDING,
 		GameSession:         room,
 		MatchedUserSessions: []*mmpb.MatchedUserSession{matched(ctx, hostUD, gsName, userSess)},
 	}
@@ -254,32 +265,90 @@ func (g *sessionServer) CreateGameSessionCreationTicket(ctx context.Context, req
 	return pending, nil
 }
 
-func (g *sessionServer) TrackGameSessionCreationTicket(req *mmpb.TrackGameSessionCreationTicketRequest, stream grpc.ServerStreamingServer[mmpb.GameSessionCreationTicket]) error {
-	g.mu.Lock()
-	t := g.tickets[lastSeg(req.GetName())]
-	g.mu.Unlock()
-	if t == nil {
-		return stream.Send(&mmpb.GameSessionCreationTicket{Name: req.GetName(), State: mmpb.GameSessionCreationTicket_FAILED})
+// createTrackDelay is the pause between PENDING and SUCCEEDED while tracking a creation ticket.
+var createTrackDelay = 300 * time.Millisecond
+
+func ticketOwner(t *mmpb.GameSessionCreationTicket) string {
+	if uds := t.GetUserDefinitions(); len(uds) > 0 {
+		return lastSeg(uds[0].GetUser())
 	}
-	if err := stream.Send(&mmpb.GameSessionCreationTicket{Name: t.Name, MatchmakingConfig: t.MatchmakingConfig, UserDefinitions: t.UserDefinitions, State: mmpb.GameSessionCreationTicket_PENDING}); err != nil {
+	return ""
+}
+
+func (g *sessionServer) TrackGameSessionCreationTicket(req *mmpb.TrackGameSessionCreationTicketRequest, stream grpc.ServerStreamingServer[mmpb.GameSessionCreationTicket]) error {
+	ctx := stream.Context()
+	caller, err := callerUser(ctx)
+	if err != nil {
 		return err
 	}
-	time.Sleep(300 * time.Millisecond)
-	log.Printf("[MM] Track %s -> SUCCEEDED session=%s (stream closes)", redact.Seg(t.Name), redact.Seg(t.GetGameSession().GetName()))
-	return stream.Send(t) // the client treats the ticket as complete only when the stream closes OK
+	id := lastSeg(req.GetName())
+	g.mu.Lock()
+	t := g.tickets[id]
+	if t == nil {
+		g.mu.Unlock()
+		return stream.Send(&mmpb.GameSessionCreationTicket{Name: req.GetName(), State: mmpb.GameSessionCreationTicket_FAILED})
+	}
+	if ticketOwner(t) != lastSeg(caller) {
+		g.mu.Unlock()
+		return status.Error(codes.PermissionDenied, "not the caller's ticket")
+	}
+	name, cfg := t.Name, t.MatchmakingConfig
+	uds := proto.Clone(&mmpb.GameSessionCreationTicket{UserDefinitions: t.UserDefinitions}).(*mmpb.GameSessionCreationTicket).UserDefinitions
+	alreadySucceeded := t.State == mmpb.GameSessionCreationTicket_SUCCEEDED
+	g.mu.Unlock()
+
+	if !alreadySucceeded {
+		if err := stream.Send(&mmpb.GameSessionCreationTicket{Name: name, MatchmakingConfig: cfg, UserDefinitions: uds, State: mmpb.GameSessionCreationTicket_PENDING}); err != nil {
+			return err
+		}
+		if createTrackDelay > 0 {
+			timer := time.NewTimer(createTrackDelay)
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			}
+		}
+	}
+
+	g.mu.Lock()
+	t = g.tickets[id]
+	if t == nil || t.State == mmpb.GameSessionCreationTicket_CANCELLED {
+		g.mu.Unlock()
+		return stream.Send(&mmpb.GameSessionCreationTicket{Name: name, MatchmakingConfig: cfg, UserDefinitions: uds, State: mmpb.GameSessionCreationTicket_CANCELLED})
+	}
+	t.State = mmpb.GameSessionCreationTicket_SUCCEEDED
+	out := proto.Clone(t).(*mmpb.GameSessionCreationTicket)
+	g.mu.Unlock()
+	log.Printf("[MM] Track %s -> SUCCEEDED session=%s (stream closes)", redact.Seg(out.Name), redact.Seg(out.GetGameSession().GetName()))
+	return stream.Send(out) // the client treats the ticket as complete only when the stream closes OK
 }
 
 func (g *sessionServer) CancelGameSessionCreationTicket(ctx context.Context, req *mmpb.CancelGameSessionCreationTicketRequest) (*emptypb.Empty, error) {
-	g.mu.Lock()
-	if t := g.tickets[lastSeg(req.GetName())]; t != nil {
-		gsid := lastSeg(t.GetGameSession().GetName())
-		delete(g.tickets, lastSeg(req.GetName()))
-		delete(g.sessions, gsid)
-		delete(g.versions, gsid)
-		delete(g.hosts, gsid)
-		delete(g.members, gsid)
+	caller, err := callerUser(ctx)
+	if err != nil {
+		return nil, err
 	}
-	g.mu.Unlock()
+	id := lastSeg(req.GetName())
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	t := g.tickets[id]
+	if t == nil {
+		return &emptypb.Empty{}, nil
+	}
+	if ticketOwner(t) != lastSeg(caller) {
+		return nil, status.Error(codes.PermissionDenied, "not the caller's ticket")
+	}
+	if t.GetState() == mmpb.GameSessionCreationTicket_SUCCEEDED {
+		return nil, status.Error(codes.FailedPrecondition, "game session creation ticket already succeeded")
+	}
+	gsid := lastSeg(t.GetGameSession().GetName())
+	delete(g.tickets, id)
+	delete(g.sessions, gsid)
+	delete(g.versions, gsid)
+	delete(g.hosts, gsid)
+	delete(g.members, gsid)
 	log.Printf("[MM] Cancel ticket %s", redact.Seg(req.GetName()))
 	return &emptypb.Empty{}, nil
 }
@@ -320,21 +389,23 @@ func capacityFromConfig(cfg string) int32 {
 // ---- finding and joining ----
 
 func (g *sessionServer) GetGameSession(ctx context.Context, req *mmpb.GetGameSessionRequest) (*mmpb.GameSession, error) {
+	viewer := callerUID(ctx)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.sessions[lastSeg(req.GetName())] == nil {
 		return nil, status.Errorf(codes.NotFound, "game session %q not found", req.GetName())
 	}
-	return g.withMembers(lastSeg(req.GetName())), nil
+	return g.withMembers(lastSeg(req.GetName()), viewer), nil
 }
 
 func (g *sessionServer) BatchGetGameSessions(ctx context.Context, req *mmpb.BatchGetGameSessionsRequest) (*mmpb.BatchGetGameSessionsResponse, error) {
+	viewer := callerUID(ctx)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	out := &mmpb.BatchGetGameSessionsResponse{}
 	for _, n := range req.GetNames() {
 		if g.sessions[lastSeg(n)] != nil {
-			out.GameSessions = append(out.GameSessions, g.withMembers(lastSeg(n)))
+			out.GameSessions = append(out.GameSessions, g.withMembers(lastSeg(n), viewer))
 		}
 	}
 	return out, nil
@@ -351,6 +422,7 @@ func (g *sessionServer) QueryGameSessions(ctx context.Context, req *mmpb.QueryGa
 		}
 	}
 	mine := callerVersion(ctx)
+	viewer := callerUID(ctx)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	out := &mmpb.QueryGameSessionsResponse{}
@@ -362,7 +434,7 @@ func (g *sessionServer) QueryGameSessions(ctx context.Context, req *mmpb.QueryGa
 			log.Printf("[MM] QueryGameSessions: %s hidden (version %s, caller %s)", redact.Tag(id), g.versions[id], mine)
 			continue
 		}
-		full := g.withMembers(id)
+		full := g.withMembers(id, viewer)
 		if req.GetMinVacancyCount() > 0 && full.MaxParticipantCount-full.CurrentParticipantCount < req.GetMinVacancyCount() {
 			continue
 		}
@@ -467,7 +539,7 @@ func (g *sessionServer) JoinGameSession(ctx context.Context, req *mmpb.JoinGameS
 	n := g.addMember(gsid, &mmpb.UserSession{Name: userSess, User: ud.GetUser(), State: mmpb.UserSession_ACTIVE, Attributes: ud.GetAttributes(), CreateTime: timestamppb.Now()})
 	log.Printf("[MM] Join %s <- %s (%d/%d)", redact.Tag(gsid), redact.Seg(ud.GetUser()), n, s.GetMaxParticipantCount())
 	return &mmpb.JoinGameSessionResponse{
-		GameSession:         g.withMembers(gsid),
+		GameSession:         g.withMembers(gsid, lastSeg(user)),
 		MatchedUserSessions: []*mmpb.MatchedUserSession{matched(ctx, ud, s.GetName(), userSess)},
 	}, nil
 }
@@ -604,12 +676,33 @@ func roomCode() string {
 }
 
 // CreateGameSessionShortAlias mints the room code, every name spelled with the real tenant.
+// Only the room host (or a member of a hostless matchmaker pool) may mint a code for it.
 func (g *sessionServer) CreateGameSessionShortAlias(ctx context.Context, req *mmpb.CreateGameSessionShortAliasRequest) (*mmpb.GameSessionShortAlias, error) {
-	code := roomCode()
-	gs := tenantFromCtx(ctx) + "/gameSessions/" + lastSeg(req.GetGameSessionShortAlias().GetGameSession())
+	caller, err := callerUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	gsid := lastSeg(req.GetGameSessionShortAlias().GetGameSession())
 	g.mu.Lock()
+	defer g.mu.Unlock()
+	if gsid == "" || g.sessions[gsid] == nil {
+		return nil, status.Errorf(codes.NotFound, "game session %q not found", req.GetGameSessionShortAlias().GetGameSession())
+	}
+	mem := g.members[gsid]
+	_, pooled := g.pools[gsid]
+	if pooled {
+		if !hasUID(mem, lastSeg(caller)) {
+			return nil, status.Error(codes.PermissionDenied, "only a session member creates a short alias")
+		}
+	} else if len(mem) == 0 || lastSeg(mem[0].GetUser()) != lastSeg(caller) {
+		return nil, status.Error(codes.PermissionDenied, "only the host creates a short alias")
+	}
+	code := roomCode()
+	for g.aliases[code] != "" {
+		code = roomCode()
+	}
+	gs := tenantFromCtx(ctx) + "/gameSessions/" + gsid
 	g.aliases[code] = gs
-	g.mu.Unlock()
 	return &mmpb.GameSessionShortAlias{Name: tenantFromCtx(ctx) + shortAliases + code, GameSession: gs, ExpireTime: timestamppb.New(time.Now().Add(time.Hour))}, nil
 }
 

@@ -159,7 +159,7 @@ func (g *gamesyncServer) refereeTeams(gsid string) *commonpb.Value {
 // publishVerdict stores and delivers the verdict for a written document, if it is a referee
 // request or report. Caller holds g.mu.
 func (g *gamesyncServer) publishVerdict(gsid, name string, written *commonpb.MapValue) {
-	if !titleOptions.Referee || gsid == "" {
+	if !titleOptions.Referee || gsid == "" || len(g.participantsLocked(gsid)) == 0 {
 		return
 	}
 	if strings.Contains(name, "@@Profile/") {
@@ -169,6 +169,11 @@ func (g *gamesyncServer) publishVerdict(gsid, name string, written *commonpb.Map
 	resultName, v := g.refereeVerdict(gsid, name, written)
 	if v == nil {
 		return
+	}
+	if strings.Contains(name, "@@RefereeReport/") {
+		if prev := g.store[gsid+"|"+resultName]; prev != nil && prev.GetFields()["status"].GetIntegerValue() == 1 {
+			return
+		}
 	}
 	log.Printf("[GS] referee request %s users=%s teams=%s", nameShape(name), valueShape(written.GetFields()["users"]), valueShape(written.GetFields()["teams"]))
 	g.store[gsid+"|"+resultName] = v

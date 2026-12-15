@@ -793,19 +793,111 @@ func opName(op *gspb.WriteOperation) string {
 	return ""
 }
 
-func (g *gamesyncServer) apply(ctx context.Context, ops []*gspb.WriteOperation) ([]*gspb.WriteResult, string) {
-	uss := callerUss(ctx)
-	for _, op := range ops {
-		if u := ussFromDocPath(opName(op)); u != "" && uss == "" {
-			uss = u
+// stationDocOwner returns the user-session id addressed by a per-user station/presence
+// document path (…/__pus/<uss> or …/__us/<uss>).
+func stationDocOwner(name string) (string, bool) {
+	segs := strings.Split(name, "/")
+	for i, s := range segs {
+		if (s == "__pus" || s == "__us") && i+1 < len(segs) && segs[i+1] != "" {
+			return segs[i+1], true
 		}
 	}
-	gsid := ""
-	if s := g.lookup(uss); s != nil {
-		gsid = s.gsid
+	return "", false
+}
+
+// refereeDocUser returns the user/session id addressed by a per-user referee document
+// (…/@@RefereeReport/<req>/User/<id> or …/@@Profile/<req>/User/<id>).
+func refereeDocUser(name string) (string, bool) {
+	if !strings.Contains(name, "@@RefereeReport/") && !strings.Contains(name, "@@Profile/") {
+		return "", false
 	}
-	results := make([]*gspb.WriteResult, 0, len(ops))
+	segs := strings.Split(name, "/")
+	for i, s := range segs {
+		if s == "User" && i+1 < len(segs) && segs[i+1] != "" {
+			return segs[i+1], true
+		}
+	}
+	return "", false
+}
+
+// isRoomMemberLocked reports whether caller belongs to gsid. When matchmaking tracks a live
+// session for gsid, membership is verified against its roster; otherwise the active gamesync
+// session entry suffices. Caller holds g.mu; lock order g.mu -> g.mm.mu.
+func (g *gamesyncServer) isRoomMemberLocked(gsid string, caller *gsSession) bool {
+	if gsid == "" || caller == nil || caller.gsid != gsid {
+		return false
+	}
+	if g.mm == nil {
+		return true
+	}
+	g.mm.mu.Lock()
+	defer g.mm.mu.Unlock()
+	if g.mm.sessions[gsid] == nil {
+		return true
+	}
+	list := g.mm.members[gsid]
+	if len(list) == 0 {
+		return false
+	}
+	for _, m := range list {
+		if lastSeg(m.GetName()) == caller.uss || (caller.uid != "" && lastSeg(m.GetUser()) == caller.uid) {
+			return true
+		}
+	}
+	return false
+}
+
+// isRoomHostLocked reports whether caller is the room host (member 0 in matchmaking when
+// present, else lowest-rank gamesync participant). Caller holds g.mu; lock order g.mu -> g.mm.mu.
+func (g *gamesyncServer) isRoomHostLocked(gsid string, caller *gsSession) bool {
+	if gsid == "" || caller == nil || caller.gsid != gsid {
+		return false
+	}
+	if g.mm != nil {
+		g.mm.mu.Lock()
+		list := g.mm.members[gsid]
+		hasMembers := len(list) > 0
+		var hostMatch bool
+		if hasMembers {
+			hostMatch = lastSeg(list[0].GetName()) == caller.uss || (caller.uid != "" && lastSeg(list[0].GetUser()) == caller.uid)
+		}
+		g.mm.mu.Unlock()
+		if hasMembers {
+			return hostMatch
+		}
+	}
+	parts := g.participantsLocked(gsid)
+	return len(parts) > 0 && parts[0].uss == caller.uss
+}
+
+func (g *gamesyncServer) apply(ctx context.Context, ops []*gspb.WriteOperation) ([]*gspb.WriteResult, string, error) {
+	uss := callerUss(ctx)
+	if uss == "" {
+		return nil, "", status.Error(codes.Unauthenticated, "gamesync session token required")
+	}
 	g.mu.Lock()
+	defer g.mu.Unlock()
+	caller := g.sess[uss]
+	if caller == nil || caller.gsid == "" || !g.isRoomMemberLocked(caller.gsid, caller) {
+		return nil, "", status.Error(codes.PermissionDenied, "caller is not an active session member")
+	}
+	gsid := caller.gsid
+	isHost := g.isRoomHostLocked(gsid, caller)
+
+	for _, op := range ops {
+		name := opName(op)
+		if target, ok := stationDocOwner(name); ok && target != caller.uss && !isHost {
+			return nil, "", status.Error(codes.PermissionDenied, "cannot modify another member's station document")
+		}
+		if strings.Contains(name, "@@RefereeResult/") || strings.HasSuffix(name, "/@@RefereeResult") || name == "@@RefereeResult" {
+			return nil, "", status.Error(codes.PermissionDenied, "referee verdict is server-owned")
+		}
+		if target, ok := refereeDocUser(name); ok && target != caller.uss && (caller.uid == "" || target != caller.uid) {
+			return nil, "", status.Error(codes.PermissionDenied, "cannot modify another member's referee document")
+		}
+	}
+
+	results := make([]*gspb.WriteResult, 0, len(ops))
 	for _, op := range ops {
 		k := gsid + "|" + opName(op)
 		switch {
@@ -847,10 +939,11 @@ func (g *gamesyncServer) apply(ctx context.Context, ops []*gspb.WriteOperation) 
 		if os.Getenv("NPLN_GS_DIAG") != "" && redact.TraceBodies() {
 			log.Printf("[GS][DIAG] %s = %s", opName(op), prototext.MarshalOptions{Multiline: false}.Format(g.store[k]))
 		}
-		g.mirrorProps(gsid, g.store[k])
+		if isHost {
+			g.mirrorProps(gsid, g.store[k])
+		}
 	}
-	g.mu.Unlock()
-	return results, gsid
+	return results, gsid, nil
 }
 
 // mirrorProps republishes a written document's `prp` map (the Pia session properties — the
@@ -879,7 +972,10 @@ func (g *gamesyncServer) mirrorProps(gsid string, doc *commonpb.MapValue) {
 }
 
 func (g *gamesyncServer) WriteDocuments(ctx context.Context, req *gspb.WriteDocumentsRequest) (*gspb.WriteDocumentsResponse, error) {
-	res, gsid := g.apply(ctx, req.GetWriteOperations())
+	res, gsid, err := g.apply(ctx, req.GetWriteOperations())
+	if err != nil {
+		return nil, err
+	}
 	g.wakeFarm(gsid)
 	return &gspb.WriteDocumentsResponse{WriteResults: res, CommitTime: timestamppb.Now()}, nil
 }
@@ -894,7 +990,10 @@ func (g *gamesyncServer) LazyWriteDocuments(ctx context.Context, req *gspb.LazyW
 			ops = append(ops, &gspb.WriteOperation{OperationType: &gspb.WriteOperation_TransformDocument{TransformDocument: x.TransformDocument}})
 		}
 	}
-	_, gsid := g.apply(ctx, ops)
+	_, gsid, err := g.apply(ctx, ops)
+	if err != nil {
+		return nil, err
+	}
 	g.wakeFarm(gsid)
 	return &gspb.LazyWriteDocumentsResponse{CommitTime: timestamppb.Now()}, nil
 }
@@ -906,7 +1005,10 @@ func (g *gamesyncServer) BeginTransaction(ctx context.Context, req *gspb.BeginTr
 }
 
 func (g *gamesyncServer) CommitTransaction(ctx context.Context, req *gspb.CommitTransactionRequest) (*gspb.CommitTransactionResponse, error) {
-	res, gsid := g.apply(ctx, req.GetWriteOperations())
+	res, gsid, err := g.apply(ctx, req.GetWriteOperations())
+	if err != nil {
+		return nil, err
+	}
 	g.wakeFarm(gsid)
 	return &gspb.CommitTransactionResponse{WriteResults: res, CommitTime: timestamppb.Now()}, nil
 }

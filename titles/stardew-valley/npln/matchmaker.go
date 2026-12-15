@@ -252,7 +252,7 @@ func (m *matchmaker) TrackMatchmakingTicket(req *mmpb.TrackMatchmakingTicketRequ
 		done.State = mmpb.MatchmakingTicket_FAILED
 		return stream.Send(done)
 	}
-	done.GameSession = g.withMembers(gsid)
+	done.GameSession = g.withMembers(gsid, lastSeg(user))
 	members := append([]*mmpb.UserSession(nil), g.members[gsid]...)
 	g.mu.Unlock()
 	// Scarlet and Violet use entry zero for GameSync. Reorder only this

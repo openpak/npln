@@ -11,6 +11,16 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.18.8 — 2026-12-15
+
+- **Hardened Gamesync and GameSessionService authorization** (`titles/stardew-valley/npln/`):
+  - Require an authenticated, active session member token for Gamesync writes, merges, transforms, and deletes (`WriteDocuments`, `LazyWriteDocuments`, `CommitTransaction`), removing the unauthenticated document-path fallback.
+  - Enforce per-user station/presence document ownership (`__pus/<uss>`, `__us/<uss>`): only the owning member or the room host may modify or delete them.
+  - Restrict `GameSession.Properties` / `GameSession.IsPublic` mirroring (`mirrorProps`) to the room host.
+  - Restrict Splatoon 3 referee writes to active room members under their own `/User/<id>` slot, refuse direct writes to server-owned `@@RefereeResult/` documents, and preserve already-finalized (`status == 1`) match verdicts.
+  - Require ticket owner authentication for `TrackGameSessionCreationTicket` and `CancelGameSessionCreationTicket`, and refuse canceling tickets that have already `SUCCEEDED` so live sessions cannot be torn down through old tickets.
+  - Require authenticated host (or pool member) ownership for `CreateGameSessionShortAlias`, and strip `GameSession.Password` for non-members in `QueryGameSessions`, `GetGameSession`, and `BatchGetGameSessions`.
+
 ## v0.18.3 — 2026-12-14
 
 - Splatoon 3 now returns typed Turf War rating fields on initial VS setup.

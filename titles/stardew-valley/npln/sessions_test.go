@@ -73,18 +73,52 @@ func TestSessionIdentityIsTheBearer(t *testing.T) {
 }
 
 // The room-code answer spells the session with the real tenant, never the client's
-// "tenants/current" alias, and the code resolves back to it.
+// "tenants/current" alias, and the code resolves back to it. Only the authenticated host
+// (or a member of a matchmaker pool) may mint a short alias for an existing session.
 func TestShortAliasNamesTheRealTenant(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
 	g := newSessionServer()
-	a, err := g.CreateGameSessionShortAlias(context.Background(), &mmpb.CreateGameSessionShortAliasRequest{
-		GameSessionShortAlias: &mmpb.GameSessionShortAlias{GameSession: "tenants/current/gameSessions/g1"}})
+	host := bearerCtx(1, "u-host")
+	guest := bearerCtx(2, "u-guest")
+	outsider := bearerCtx(3, "u-outsider")
+
+	if _, err := g.CreateGameSessionCreationTicket(host, &mmpb.CreateGameSessionCreationTicketRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	var gsid string
+	for id := range g.sessions {
+		gsid = id
+	}
+	if _, err := g.JoinGameSession(guest, &mmpb.JoinGameSessionRequest{Name: Tenant + "/gameSessions/" + gsid}); err != nil {
+		t.Fatal(err)
+	}
+
+	req := &mmpb.CreateGameSessionShortAliasRequest{
+		GameSessionShortAlias: &mmpb.GameSessionShortAlias{GameSession: "tenants/current/gameSessions/" + gsid},
+	}
+	if _, err := g.CreateGameSessionShortAlias(context.Background(), req); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("unauthenticated short alias: got %v, want Unauthenticated", err)
+	}
+	if _, err := g.CreateGameSessionShortAlias(outsider, req); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("outsider short alias: got %v, want PermissionDenied", err)
+	}
+	if _, err := g.CreateGameSessionShortAlias(guest, req); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("non-host guest short alias: got %v, want PermissionDenied", err)
+	}
+	if _, err := g.CreateGameSessionShortAlias(host, &mmpb.CreateGameSessionShortAliasRequest{
+		GameSessionShortAlias: &mmpb.GameSessionShortAlias{GameSession: "tenants/current/gameSessions/missing"},
+	}); status.Code(err) != codes.NotFound {
+		t.Fatalf("missing session short alias: got %v, want NotFound", err)
+	}
+
+	a, err := g.CreateGameSessionShortAlias(host, req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(a.GetName(), Tenant+"/GameSessionShortAliases/") {
 		t.Fatalf("name = %q: the SDK parses the collection as GameSessionShortAliases", a.GetName())
 	}
-	if want := Tenant + "/gameSessions/g1"; a.GetGameSession() != want {
+	if want := Tenant + "/gameSessions/" + gsid; a.GetGameSession() != want {
 		t.Fatalf("game_session = %q, want %q", a.GetGameSession(), want)
 	}
 	code := lastSeg(a.GetName())
@@ -94,6 +128,22 @@ func TestShortAliasNamesTheRealTenant(t *testing.T) {
 	b, err := g.GetGameSessionShortAlias(context.Background(), &mmpb.GetGameSessionShortAliasRequest{Name: "tenants/current/GameSessionShortAliases/" + strings.ToLower(code)})
 	if err != nil || b.GetGameSession() != a.GetGameSession() {
 		t.Fatalf("lookup: %v %v", b, err)
+	}
+
+	// Members of a hostless Matchmaker pool may mint an alias for their pool; outsiders may not.
+	oldPlaceDelay := placeDelay
+	placeDelay = 0
+	defer func() { placeDelay = oldPlaceDelay }()
+	mm := newMatchmaker(g)
+	pooled := track(t, mm, 2, "u-guest", "CourseMatch_20221202", map[string]string{"MatchingKey": "pool-alias"})
+	poolReq := &mmpb.CreateGameSessionShortAliasRequest{
+		GameSessionShortAlias: &mmpb.GameSessionShortAlias{GameSession: pooled.GetGameSession().GetName()},
+	}
+	if _, err := g.CreateGameSessionShortAlias(outsider, poolReq); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("outsider pool short alias: got %v, want PermissionDenied", err)
+	}
+	if _, err := g.CreateGameSessionShortAlias(guest, poolReq); err != nil {
+		t.Fatalf("pool member short alias failed: %v", err)
 	}
 }
 
@@ -243,5 +293,136 @@ func TestFriendSearch(t *testing.T) {
 	}
 	if _, err := g.QueryGameSessions(bearerCtx(2, friend), &mmpb.QueryGameSessionsRequest{GameSessionSearchConfig: "tenants/current/gameSessionSearchConfigs/FriendSearch"}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("FriendSearch without a user: %v", err)
+	}
+}
+
+// Creation tickets belong to their creator: another user cannot track or cancel them, canceling
+// a PENDING ticket tears down its pending room, and canceling after SUCCEEDED leaves the live
+// session intact.
+func TestCreationTicketOwnershipAndCancel(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	oldDelay := createTrackDelay
+	createTrackDelay = 0
+	defer func() { createTrackDelay = oldDelay }()
+
+	g := newSessionServer()
+	host := bearerCtx(1, "u-host")
+	other := bearerCtx(2, "u-other")
+
+	tk, err := g.CreateGameSessionCreationTicket(host, &mmpb.CreateGameSessionCreationTicketRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gsid string
+	for id := range g.sessions {
+		gsid = id
+	}
+
+	// Unauthenticated and non-owner Track/Cancel are refused.
+	if err := g.TrackGameSessionCreationTicket(&mmpb.TrackGameSessionCreationTicketRequest{Name: tk.GetName()}, newFakeStream[mmpb.GameSessionCreationTicket](context.Background())); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("unauthenticated Track: got %v, want Unauthenticated", err)
+	}
+	if err := g.TrackGameSessionCreationTicket(&mmpb.TrackGameSessionCreationTicketRequest{Name: tk.GetName()}, newFakeStream[mmpb.GameSessionCreationTicket](other)); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("non-owner Track: got %v, want PermissionDenied", err)
+	}
+	if _, err := g.CancelGameSessionCreationTicket(context.Background(), &mmpb.CancelGameSessionCreationTicketRequest{Name: tk.GetName()}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("unauthenticated Cancel: got %v, want Unauthenticated", err)
+	}
+	if _, err := g.CancelGameSessionCreationTicket(other, &mmpb.CancelGameSessionCreationTicketRequest{Name: tk.GetName()}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("non-owner Cancel: got %v, want PermissionDenied", err)
+	}
+	if g.sessions[gsid] == nil {
+		t.Fatal("refused Cancel deleted live session")
+	}
+
+	// Owner tracks to SUCCEEDED; subsequent Cancel must fail and keep the live session intact.
+	stream := newFakeStream[mmpb.GameSessionCreationTicket](host)
+	if err := g.TrackGameSessionCreationTicket(&mmpb.TrackGameSessionCreationTicketRequest{Name: tk.GetName()}, stream); err != nil {
+		t.Fatalf("owner Track failed: %v", err)
+	}
+	got := stream.got()
+	if len(got) != 2 || got[0].GetState() != mmpb.GameSessionCreationTicket_PENDING || got[1].GetState() != mmpb.GameSessionCreationTicket_SUCCEEDED {
+		t.Fatalf("track states = %v", got)
+	}
+	if _, err := g.CancelGameSessionCreationTicket(host, &mmpb.CancelGameSessionCreationTicketRequest{Name: tk.GetName()}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("cancel after SUCCEEDED: got %v, want FailedPrecondition", err)
+	}
+	if g.sessions[gsid] == nil || len(g.members[gsid]) != 1 {
+		t.Fatal("cancel after SUCCEEDED deleted live session or members")
+	}
+
+	// Owner canceling a still-PENDING ticket removes both ticket and pending session.
+	tk2, err := g.CreateGameSessionCreationTicket(other, &mmpb.CreateGameSessionCreationTicketRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pendingID string
+	for id := range g.sessions {
+		if id != gsid {
+			pendingID = id
+		}
+	}
+	if _, err := g.CancelGameSessionCreationTicket(other, &mmpb.CancelGameSessionCreationTicketRequest{Name: tk2.GetName()}); err != nil {
+		t.Fatalf("cancel pending ticket failed: %v", err)
+	}
+	if g.sessions[pendingID] != nil || len(g.members[pendingID]) != 0 {
+		t.Fatal("canceled pending ticket left session behind")
+	}
+}
+
+// Room passwords are hidden from non-members in QueryGameSessions, GetGameSession, and
+// BatchGetGameSessions, while remaining enforced on JoinGameSession and visible to members.
+func TestSessionPasswordHiddenFromNonMembers(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	g := newSessionServer()
+	host := bearerCtx(1, "u-host")
+	guest := bearerCtx(2, "u-guest")
+
+	if _, err := g.CreateGameSessionCreationTicket(host, &mmpb.CreateGameSessionCreationTicketRequest{
+		GameSessionCreationTicket: &mmpb.GameSessionCreationTicket{
+			GameSession: &mmpb.GameSession{Password: "secret42", IsPublic: true},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var gsName string
+	for _, s := range g.sessions {
+		gsName = s.GetName()
+	}
+
+	// Non-member and unauthenticated callers never see Password.
+	for _, ctx := range []context.Context{context.Background(), guest} {
+		got, err := g.GetGameSession(ctx, &mmpb.GetGameSessionRequest{Name: gsName})
+		if err != nil || got.GetPassword() != "" {
+			t.Fatalf("GetGameSession leaked password: pw=%q err=%v", got.GetPassword(), err)
+		}
+		batch, err := g.BatchGetGameSessions(ctx, &mmpb.BatchGetGameSessionsRequest{Names: []string{gsName}})
+		if err != nil || len(batch.GetGameSessions()) != 1 || batch.GetGameSessions()[0].GetPassword() != "" {
+			t.Fatalf("BatchGetGameSessions leaked password: %v err=%v", batch, err)
+		}
+		q, err := g.QueryGameSessions(ctx, &mmpb.QueryGameSessionsRequest{})
+		if err != nil || len(q.GetGameSessions()) != 1 || q.GetGameSessions()[0].GetPassword() != "" {
+			t.Fatalf("QueryGameSessions leaked password: %v err=%v", q, err)
+		}
+	}
+
+	// Stored password is still enforced on JoinGameSession.
+	if _, err := g.JoinGameSession(guest, &mmpb.JoinGameSessionRequest{Name: gsName, Password: "wrong"}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("wrong password join: got %v, want PermissionDenied", err)
+	}
+	joined, err := g.JoinGameSession(guest, &mmpb.JoinGameSessionRequest{Name: gsName, Password: "secret42"})
+	if err != nil {
+		t.Fatalf("right password join failed: %v", err)
+	}
+	if joined.GetGameSession().GetPassword() != "secret42" {
+		t.Fatalf("joined member lost password: %q", joined.GetGameSession().GetPassword())
+	}
+
+	// Members (host and joined guest) still see Password.
+	for _, ctx := range []context.Context{host, guest} {
+		got, err := g.GetGameSession(ctx, &mmpb.GetGameSessionRequest{Name: gsName})
+		if err != nil || got.GetPassword() != "secret42" {
+			t.Fatalf("member GetGameSession: pw=%q err=%v", got.GetPassword(), err)
+		}
 	}
 }
