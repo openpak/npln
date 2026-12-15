@@ -11,6 +11,13 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.18.9 — 2026-12-15
+
+- **Splatoon 3 UGC `CommitDocuments` diagnostics and `UnsetAttachment` error framing** (`titles/splatoon-3/npln/`, prds#366):
+  - Emit Nintendo-shaped `nn.npln.errdetails.NError` `NotFound` details on missing `UnsetAttachment` (`force=false`) instead of a bare gRPC `NotFound`, matching `GetDocument` and existence preconditions.
+  - Log redacted `CommitDocuments` rejections (`op=i/N`, kind, user-redacted path, reason) without leaking user IDs or document payloads so live failures distinguish precondition misses from missing attachments.
+  - Added synthetic 6-operation `CommitDocuments` fixture tests covering atomic rollback, `NError` details, log redaction, `UnsetAttachment(force=true)`, and `SetAttachment` + `TransformDocument` persistence.
+
 ## v0.18.8 — 2026-12-15
 
 - **Hardened Gamesync and GameSessionService authorization** (`titles/stardew-valley/npln/`):

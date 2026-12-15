@@ -90,6 +90,9 @@ The console uses the existing retail share hostname for the upload.
 The title accepts non-resumable uploads up to 256 KiB. URLs expire after five
 minutes. A successful document commit consumes the URL and saves the attachment
 with the player's UGC data. Pending uploads are lost on restart. Attachment
-storage is limited to 2 MiB per player and 64 MiB per store. The plaza selection
-service still returns an empty list. A post on OpenVerse does not establish
-that the drawing appeared in the plaza.
+storage is limited to 2 MiB per player and 64 MiB per store. Missing
+attachments rejected by `UnsetAttachment` (`force=false`) return Nintendo's
+`NError` not-found detail, and rejected `CommitDocuments` operations log the
+operation index, kind, user-redacted path, and rejection reason without payload
+values or user IDs. The plaza selection service still returns an empty list. A
+post on OpenVerse does not establish that the drawing appeared in the plaza.

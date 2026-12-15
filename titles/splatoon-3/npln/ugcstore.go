@@ -265,19 +265,24 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 	resp := &ugcpb.CommitDocumentsResponse{CommitTime: now}
 	var kinds []string
 	consumed := map[string]bool{}
-	for _, op := range req.GetWriteOperations() {
+	ops := req.GetWriteOperations()
+	totalOps := len(ops)
+	for i, op := range ops {
 		res := &ugcpb.WriteResult{UpdateTime: now}
 		switch o := op.GetOperationType().(type) {
 		case *ugcpb.WriteOperation_UpdateDocument:
 			_, path, err := splitDoc(o.UpdateDocument.GetDocument().GetName())
 			if err != nil {
+				logCommitReject(i, totalOps, "update", "", "bad-path")
 				return nil, err
 			}
 			if !mayWrite(uid, path) {
+				logCommitReject(i, totalOps, "update", path, "not-owner")
 				return nil, status.Error(codes.PermissionDenied, "not your document")
 			}
 			cur := get(path)
-			if err := precondition(o.UpdateDocument.GetCurrentDocument(), cur); err != nil {
+			if reason, err := precondition(o.UpdateDocument.GetCurrentDocument(), cur); err != nil {
+				logCommitReject(i, totalOps, "update", path, reason)
 				return nil, err
 			}
 			nd := &ugcpb.Document{Name: path, CreateTime: now, Fields: &commonpb.MapValue{Fields: map[string]*commonpb.Value{}}}
@@ -297,6 +302,7 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 			}
 			nd.UpdateTime = now
 			if proto.Size(nd) > ugcMaxDoc {
+				logCommitReject(i, totalOps, "update", path, "too-large")
 				return nil, status.Error(codes.InvalidArgument, "document too large")
 			}
 			work[path] = nd
@@ -304,12 +310,15 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 		case *ugcpb.WriteOperation_DeleteDocument:
 			_, path, err := splitDoc(o.DeleteDocument.GetName())
 			if err != nil {
+				logCommitReject(i, totalOps, "delete", "", "bad-path")
 				return nil, err
 			}
 			if !mayWrite(uid, path) {
+				logCommitReject(i, totalOps, "delete", path, "not-owner")
 				return nil, status.Error(codes.PermissionDenied, "not your document")
 			}
-			if err := precondition(o.DeleteDocument.GetCurrentDocument(), get(path)); err != nil {
+			if reason, err := precondition(o.DeleteDocument.GetCurrentDocument(), get(path)); err != nil {
+				logCommitReject(i, totalOps, "delete", path, reason)
 				return nil, err
 			}
 			work[path] = nil
@@ -318,9 +327,11 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 		case *ugcpb.WriteOperation_TransformDocument:
 			_, path, err := splitDoc(o.TransformDocument.GetName())
 			if err != nil {
+				logCommitReject(i, totalOps, "transform", "", "bad-path")
 				return nil, err
 			}
 			if !mayWrite(uid, path) {
+				logCommitReject(i, totalOps, "transform", path, "not-owner")
 				return nil, status.Error(codes.PermissionDenied, "not your document")
 			}
 			cur := get(path)
@@ -337,14 +348,17 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 		case *ugcpb.WriteOperation_ImportAttachment:
 			path, err := attachmentPath(uid, o.ImportAttachment.GetParent())
 			if err != nil {
+				logCommitReject(i, totalOps, "import-attachment", o.ImportAttachment.GetParent(), "bad-parent")
 				return nil, err
 			}
 			uri := o.ImportAttachment.GetUri()
 			p := u.uploads[uri]
 			if p == nil || p.owner != uid || !time.Now().Before(p.expires) || consumed[uri] {
+				logCommitReject(i, totalOps, "import-attachment", path, "invalid-upload")
 				return nil, status.Error(codes.PermissionDenied, "invalid upload")
 			}
 			if p.body == nil {
+				logCommitReject(i, totalOps, "import-attachment", path, "upload-incomplete")
 				return nil, status.Error(codes.FailedPrecondition, "upload incomplete")
 			}
 			work[path] = attachmentDoc(path, p.body)
@@ -354,12 +368,15 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 			r := o.SetAttachment
 			path, err := attachmentPath(uid, r.GetParent())
 			if err != nil {
+				logCommitReject(i, totalOps, "set-attachment", r.GetParent(), "bad-parent")
 				return nil, err
 			}
 			if r.GetPrecondition() != nil && r.GetExists() != (get(path) != nil) {
+				logCommitReject(i, totalOps, "set-attachment", path, "attachment-precondition")
 				return nil, status.Error(codes.FailedPrecondition, "attachment existence")
 			}
 			if len(r.GetBody()) == 0 || len(r.GetBody()) > ugcMaxDoc {
+				logCommitReject(i, totalOps, "set-attachment", path, "attachment-size")
 				return nil, status.Error(codes.InvalidArgument, "attachment size")
 			}
 			work[path] = attachmentDoc(path, r.GetBody())
@@ -367,14 +384,17 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 		case *ugcpb.WriteOperation_UnsetAttachment:
 			path, err := attachmentPath(uid, o.UnsetAttachment.GetParent())
 			if err != nil {
+				logCommitReject(i, totalOps, "unset-attachment", o.UnsetAttachment.GetParent(), "bad-parent")
 				return nil, err
 			}
 			if get(path) == nil && !o.UnsetAttachment.GetForce() {
-				return nil, status.Error(codes.NotFound, "missing attachment")
+				logCommitReject(i, totalOps, "unset-attachment", path, "missing-attachment")
+				return nil, notFound("Attachment", strings.TrimPrefix(path, attachmentPrefix))
 			}
 			work[path] = nil
 			kinds = append(kinds, "unset attachment")
 		default:
+			logCommitReject(i, totalOps, "unknown", "", "unimplemented")
 			return nil, status.Error(codes.Unimplemented, "unknown write")
 		}
 		resp.WriteResults = append(resp.WriteResults, res)
@@ -422,21 +442,29 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 	return resp, nil
 }
 
-func precondition(p *ugcpb.Precondition, cur *ugcpb.Document) error {
+func logCommitReject(idx, total int, opKind, rawPath, reason string) {
+	p := strings.TrimPrefix(rawPath, attachmentPrefix)
+	if i := strings.Index(p, ugcDocsPart); i >= 0 {
+		p = p[i+len(ugcDocsPart):]
+	}
+	log.Printf("[Ugc] CommitDocuments reject op=%d/%d kind=%s path=%s reason=%s", idx+1, total, opKind, docKind(p), reason)
+}
+
+func precondition(p *ugcpb.Precondition, cur *ugcpb.Document) (string, error) {
 	switch c := p.GetConditionType().(type) {
 	case *ugcpb.Precondition_Exists:
 		if c.Exists != (cur != nil) {
 			if c.Exists {
-				return notFound("Document", "precondition")
+				return "exists=true", notFound("Document", "precondition")
 			}
-			return status.Error(codes.AlreadyExists, "document already exists")
+			return "exists=false", status.Error(codes.AlreadyExists, "document already exists")
 		}
 	case *ugcpb.Precondition_UpdateTime:
 		if cur == nil || !cur.GetUpdateTime().AsTime().Equal(c.UpdateTime.AsTime()) {
-			return status.Error(codes.FailedPrecondition, "document changed")
+			return "update_time", status.Error(codes.FailedPrecondition, "document changed")
 		}
 	}
-	return nil
+	return "", nil
 }
 
 func lookupPath(m map[string]*commonpb.Value, p string) *commonpb.Value {
