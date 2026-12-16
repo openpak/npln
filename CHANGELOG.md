@@ -11,6 +11,13 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.18.16 — 2026-12-16
+
+- **Super Mario Party Jamboree lobby config properties, short-alias normalization, and `QueryGameSessions` matching/diagnostics** (`titles/super-mario-party-jamboree/`, `titles/stardew-valley/npln/`, openpak/prds#568):
+  - Enable `ConfigProperties: true` on `super-mario-party-jamboree` so created sessions stamp `_BaseConfigName` and `_AliasSuffix` and Gamesync serves Jamboree's own `mcn`.
+  - Update `_AliasSuffix` on `CreateGameSessionShortAlias`, preserve server-stamped `_BaseConfigName`/`_AliasSuffix` across `SyncGameSession` updates when omitted, and return the normalized concrete-tenant alias resource name from `GetGameSessionShortAlias`.
+  - Accept `NullValue` wildcards and `ArrayValue` scalar membership filters in `QueryGameSessions`, and emit zero-PII schema/reason logs (`cfg=`, `props=`, `reason=props(key=... have=... want=...)`) when active sessions are skipped.
+
 ## v0.18.15 — 2026-12-16
 
 - **Idempotent `UnsetAttachment` and redacted `CommitDocuments` diagnostics** (`titles/stardew-valley/npln/`, openpak/prds#563):

@@ -1,9 +1,11 @@
 package npln
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/structpb"
 
 	commonpb "github.com/openpak/npln/proto/common"
 	mmpb "github.com/openpak/npln/proto/matchmaking/v1"
@@ -126,8 +129,8 @@ func TestShortAliasNamesTheRealTenant(t *testing.T) {
 		t.Fatalf("room code %q: Dinkum's screen takes 6 capitals", code)
 	}
 	b, err := g.GetGameSessionShortAlias(context.Background(), &mmpb.GetGameSessionShortAliasRequest{Name: "tenants/current/GameSessionShortAliases/" + strings.ToLower(code)})
-	if err != nil || b.GetGameSession() != a.GetGameSession() {
-		t.Fatalf("lookup: %v %v", b, err)
+	if err != nil || b.GetName() != a.GetName() || b.GetGameSession() != a.GetGameSession() {
+		t.Fatalf("lookup: %v %v (want name=%q session=%q)", b, err, a.GetName(), a.GetGameSession())
 	}
 
 	// Members of a hostless Matchmaker pool may mint an alias for their pool; outsiders may not.
@@ -423,6 +426,186 @@ func TestSessionPasswordHiddenFromNonMembers(t *testing.T) {
 		got, err := g.GetGameSession(ctx, &mmpb.GetGameSessionRequest{Name: gsName})
 		if err != nil || got.GetPassword() != "secret42" {
 			t.Fatalf("member GetGameSession: pw=%q err=%v", got.GetPassword(), err)
+		}
+	}
+}
+
+func TestShortAliasUpdatesAliasSuffixAndSyncPreservesConfigProps(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	defer func() { titleOptions = Options{} }()
+
+	str := func(s string) *commonpb.Value {
+		return &commonpb.Value{ValueType: &commonpb.Value_StringValue{StringValue: s}}
+	}
+
+	for _, cfgOn := range []bool{true, false} {
+		titleOptions = Options{ConfigProperties: cfgOn}
+		g := newSessionServer()
+		host := bearerCtx(1, "u-host")
+		tk, err := g.CreateGameSessionCreationTicket(host, &mmpb.CreateGameSessionCreationTicketRequest{
+			GameSessionCreationTicket: &mmpb.GameSessionCreationTicket{
+				MatchmakingConfig: "tenants/current/matchmakingConfigs/LoungeMatch",
+				GameSession: &mmpb.GameSession{
+					Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{"_Pia_SystemData": str("v1")}},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var gsName string
+		for _, s := range g.sessions {
+			gsName = s.GetName()
+		}
+		_ = tk
+		before, err := g.GetGameSession(host, &mmpb.GetGameSessionRequest{Name: gsName})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfgOn {
+			if before.GetProperties().GetFields()["_BaseConfigName"].GetStringValue() != "LoungeMatch" {
+				t.Fatalf("ConfigProperties=true missing _BaseConfigName: %v", before.GetProperties())
+			}
+			if v, ok := before.GetProperties().GetFields()["_AliasSuffix"]; !ok || v.GetStringValue() != "" {
+				t.Fatalf("ConfigProperties=true missing empty _AliasSuffix: %v", before.GetProperties())
+			}
+		} else if _, has := before.GetProperties().GetFields()["_BaseConfigName"]; has {
+			t.Fatalf("ConfigProperties=false unexpectedly set _BaseConfigName: %v", before.GetProperties())
+		}
+
+		alias, err := g.CreateGameSessionShortAlias(host, &mmpb.CreateGameSessionShortAliasRequest{
+			GameSessionShortAlias: &mmpb.GameSessionShortAlias{GameSession: gsName},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		code := lastSeg(alias.GetName())
+		afterAlias, err := g.GetGameSession(host, &mmpb.GetGameSessionRequest{Name: gsName})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfgOn {
+			if got := afterAlias.GetProperties().GetFields()["_AliasSuffix"].GetStringValue(); got != code {
+				t.Fatalf("ConfigProperties=true _AliasSuffix=%q, want %q", got, code)
+			}
+		} else if _, has := afterAlias.GetProperties().GetFields()["_AliasSuffix"]; has {
+			t.Fatalf("ConfigProperties=false set _AliasSuffix: %v", afterAlias.GetProperties())
+		}
+
+		if _, err := g.SyncGameSession(host, &mmpb.SyncGameSessionRequest{
+			GameSession: &mmpb.GameSession{
+				Name:       gsName,
+				Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{"_Pia_SystemData": str("updated")}},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		afterSync, err := g.GetGameSession(host, &mmpb.GetGameSessionRequest{Name: gsName})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fields := afterSync.GetProperties().GetFields()
+		if fields["_Pia_SystemData"].GetStringValue() != "updated" {
+			t.Fatalf("SyncGameSession did not update properties: %v", fields)
+		}
+		if cfgOn {
+			if fields["_BaseConfigName"].GetStringValue() != "LoungeMatch" || fields["_AliasSuffix"].GetStringValue() != code {
+				t.Fatalf("SyncGameSession lost config properties: %v", fields)
+			}
+		} else {
+			if _, has := fields["_BaseConfigName"]; has {
+				t.Fatalf("ConfigProperties=false SyncGameSession added _BaseConfigName: %v", fields)
+			}
+			if _, has := fields["_AliasSuffix"]; has {
+				t.Fatalf("ConfigProperties=false SyncGameSession added _AliasSuffix: %v", fields)
+			}
+		}
+	}
+}
+
+func TestQueryGameSessionsPropsMatchAndSkipLog(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	defer func() { titleOptions = Options{} }()
+	titleOptions = Options{ConfigProperties: true}
+
+	str := func(s string) *commonpb.Value {
+		return &commonpb.Value{ValueType: &commonpb.Value_StringValue{StringValue: s}}
+	}
+	intVal := func(n int64) *commonpb.Value {
+		return &commonpb.Value{ValueType: &commonpb.Value_IntegerValue{IntegerValue: n}}
+	}
+	arrVal := func(vals ...*commonpb.Value) *commonpb.Value {
+		return &commonpb.Value{ValueType: &commonpb.Value_ArrayValue{ArrayValue: &commonpb.ArrayValue{Values: vals}}}
+	}
+	nullVal := func() *commonpb.Value {
+		return &commonpb.Value{ValueType: &commonpb.Value_NullValue{NullValue: structpb.NullValue_NULL_VALUE}}
+	}
+
+	g := newSessionServer()
+	host := bearerCtx(1, "secret-host-uid")
+	searcher := bearerCtx(2, "secret-searcher-uid")
+	if _, err := g.CreateGameSessionCreationTicket(host, &mmpb.CreateGameSessionCreationTicketRequest{
+		GameSessionCreationTicket: &mmpb.GameSessionCreationTicket{
+			MatchmakingConfig: "tenants/current/matchmakingConfigs/PublicRoom",
+			GameSession: &mmpb.GameSession{
+				Password: "TopSecretPassword",
+				IsPublic: true,
+				Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+					"Mode":   str("PartyValue"),
+					"Region": intVal(2),
+					"Tags":   arrVal(str("alpha"), str("beta")),
+				}},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// NullValue wildcard + ArrayValue scalar membership + exact ArrayValue equality all match.
+	q, err := g.QueryGameSessions(searcher, &mmpb.QueryGameSessionsRequest{
+		GameSessionSearchConfig: "tenants/current/gameSessionSearchConfigs/PublicSearch",
+		Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"_BaseConfigName": arrVal(str("OtherRoom"), str("PublicRoom")),
+			"Mode":            nullVal(),
+			"Region":          intVal(2),
+			"Tags":            arrVal(str("alpha"), str("beta")),
+		}},
+	})
+	if err != nil || len(q.GetGameSessions()) != 1 {
+		t.Fatalf("expected array/null match, got len=%d err=%v", len(q.GetGameSessions()), err)
+	}
+
+	// Mismatching ArrayValue-vs-ArrayValue returns 0.
+	q, err = g.QueryGameSessions(searcher, &mmpb.QueryGameSessionsRequest{
+		GameSessionSearchConfig: "tenants/current/gameSessionSearchConfigs/PublicSearch",
+		Properties:              &commonpb.MapValue{Fields: map[string]*commonpb.Value{"Tags": arrVal(str("alpha"))}},
+	})
+	if err != nil || len(q.GetGameSessions()) != 0 {
+		t.Fatalf("expected array equality mismatch, got len=%d err=%v", len(q.GetGameSessions()), err)
+	}
+
+	// Mismatching ArrayValue membership + redacted zero-PII skip log.
+	var buf bytes.Buffer
+	origOut := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(origOut)
+
+	q, err = g.QueryGameSessions(searcher, &mmpb.QueryGameSessionsRequest{
+		GameSessionSearchConfig: "tenants/current/gameSessionSearchConfigs/PublicSearch",
+		Properties:              &commonpb.MapValue{Fields: map[string]*commonpb.Value{"_BaseConfigName": str("WrongCfgValue")}},
+	})
+	if err != nil || len(q.GetGameSessions()) != 0 {
+		t.Fatalf("expected mismatch, got len=%d err=%v", len(q.GetGameSessions()), err)
+	}
+	logged := buf.String()
+	for _, want := range []string{"cfg=PublicSearch", "props=_BaseConfigName(str)", "active=1 -> 0 session(s)", "reason=props(key=_BaseConfigName have=str want=str)"} {
+		if !strings.Contains(logged, want) {
+			t.Fatalf("log missing %q:\n%s", want, logged)
+		}
+	}
+	for _, secret := range []string{"WrongCfgValue", "PartyValue", "PublicRoom", "secret-host-uid", "secret-searcher-uid", "TopSecretPassword"} {
+		if strings.Contains(logged, secret) {
+			t.Fatalf("log leaked secret %q:\n%s", secret, logged)
 		}
 	}
 }

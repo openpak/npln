@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -255,7 +256,7 @@ func (g *sessionServer) CreateGameSessionCreationTicket(ctx context.Context, req
 	g.hosts[lastSeg(gsName)] = hostOf(lastSeg(hostUser))
 	g.addMember(lastSeg(gsName), &mmpb.UserSession{Name: userSess, User: hostUD.GetUser(), State: mmpb.UserSession_ACTIVE, Team: hostUD.GetTeam(), Attributes: hostUD.GetAttributes(), LatencyData: hostUD.GetLatencyData(), CreateTime: timestamppb.Now()})
 	g.mu.Unlock()
-	log.Printf("[MM] Create host=%s ticket=%s session=%s @ %s:%d", redact.Seg(hostUD.GetUser()), redact.Seg(ticketName), redact.Seg(gsName), room.Host, room.Port)
+	log.Printf("[MM] Create host=%s ticket=%s session=%s cfg=%s props=%s @ %s:%d", redact.Seg(hostUD.GetUser()), redact.Seg(ticketName), redact.Seg(gsName), lastSeg(cfg), propSchema(room.Properties), room.Host, room.Port)
 
 	// Returned PENDING; Track streams PENDING -> SUCCEEDED so the host's state machine sees the transition.
 	pending := &mmpb.GameSessionCreationTicket{Name: ticketName, MatchmakingConfig: t.MatchmakingConfig, UserDefinitions: t.UserDefinitions, State: mmpb.GameSessionCreationTicket_PENDING}
@@ -426,42 +427,148 @@ func (g *sessionServer) QueryGameSessions(ctx context.Context, req *mmpb.QueryGa
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	out := &mmpb.QueryGameSessionsResponse{}
+	active := 0
+	var skips []string
+	recordSkip := func(id, reason string) {
+		if len(skips) < 5 {
+			skips = append(skips, fmt.Sprintf("[MM] QueryGameSessions: skip %s reason=%s", redact.Tag(id), reason))
+		}
+	}
 	for id, s := range g.sessions {
 		if s.GetState() != mmpb.GameSession_ACTIVE || friendPool(s) {
 			continue
 		}
+		active++
 		if !g.versionFits(id, mine) {
 			log.Printf("[MM] QueryGameSessions: %s hidden (version %s, caller %s)", redact.Tag(id), g.versions[id], mine)
 			continue
 		}
 		full := g.withMembers(id, viewer)
 		if req.GetMinVacancyCount() > 0 && full.MaxParticipantCount-full.CurrentParticipantCount < req.GetMinVacancyCount() {
+			recordSkip(id, "vacancy")
 			continue
 		}
-		if !propsMatch(full.GetProperties(), req.GetProperties()) || !hasAnyUser(full, req.GetUsers()) {
+		if k, haveKind, wantKind, ok := propsMismatch(full.GetProperties(), req.GetProperties()); !ok {
+			recordSkip(id, fmt.Sprintf("props(key=%s have=%s want=%s)", k, haveKind, wantKind))
+			continue
+		}
+		if !hasAnyUser(full, req.GetUsers()) {
+			recordSkip(id, "users")
 			continue
 		}
 		out.GameSessions = append(out.GameSessions, full)
 	}
-	log.Printf("[MM] QueryGameSessions users=%d props=%d -> %d session(s)", len(req.GetUsers()), len(req.GetProperties().GetFields()), len(out.GameSessions))
+	log.Printf("[MM] QueryGameSessions cfg=%s users=%d props=%s active=%d -> %d session(s)", lastSeg(req.GetGameSessionSearchConfig()), len(req.GetUsers()), propSchema(req.GetProperties()), active, len(out.GameSessions))
+	if len(out.GameSessions) == 0 {
+		for _, line := range skips {
+			log.Print(line)
+		}
+	}
 	if len(out.GameSessions) > 0 {
 		diag("QueryGameSessions response", out)
 	}
 	return out, nil
 }
 
-// propsMatch: every requested property must match; one sent without a value is the search
-// screen's "any" and matches every room.
-func propsMatch(have, want *commonpb.MapValue) bool {
-	for k, v := range want.GetFields() {
-		if v.GetValueType() == nil {
+func valKind(v *commonpb.Value) string {
+	if v == nil {
+		return "missing"
+	}
+	if v.GetValueType() == nil {
+		return "empty"
+	}
+	switch x := v.GetValueType().(type) {
+	case *commonpb.Value_NullValue:
+		return "null"
+	case *commonpb.Value_BooleanValue:
+		return "bool"
+	case *commonpb.Value_IntegerValue:
+		return "int"
+	case *commonpb.Value_FloatValue:
+		return "float"
+	case *commonpb.Value_DoubleValue:
+		return "double"
+	case *commonpb.Value_TimestampValue:
+		return "ts"
+	case *commonpb.Value_StringValue:
+		return "str"
+	case *commonpb.Value_BytesValue:
+		return "bytes"
+	case *commonpb.Value_ArrayValue:
+		return fmt.Sprintf("array(%d)", len(x.ArrayValue.GetValues()))
+	case *commonpb.Value_MapValue:
+		return fmt.Sprintf("map(%d)", len(x.MapValue.GetFields()))
+	case *commonpb.Value_ReferenceValue:
+		return "ref"
+	default:
+		return "unknown"
+	}
+}
+
+func propSchema(m *commonpb.MapValue) string {
+	fields := m.GetFields()
+	if len(fields) == 0 {
+		return "none"
+	}
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s(%s)", k, valKind(fields[k])))
+	}
+	return strings.Join(parts, ",")
+}
+
+// propsMismatch checks every requested property against have; empty/NullValue entries act as
+// "any", and an ArrayValue query against a scalar stored property matches any listed element.
+func propsMismatch(have, want *commonpb.MapValue) (string, string, string, bool) {
+	fields := want.GetFields()
+	if len(fields) == 0 {
+		return "", "", "", true
+	}
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	haveFields := have.GetFields()
+	for _, k := range keys {
+		v := fields[k]
+		if v == nil || v.GetValueType() == nil {
 			continue
 		}
-		if !proto.Equal(have.GetFields()[k], v) {
-			return false
+		if _, isNull := v.GetValueType().(*commonpb.Value_NullValue); isNull {
+			continue
+		}
+		hv := haveFields[k]
+		if av, isArr := v.GetValueType().(*commonpb.Value_ArrayValue); isArr && len(av.ArrayValue.GetValues()) > 0 && hv != nil {
+			if _, haveIsArr := hv.GetValueType().(*commonpb.Value_ArrayValue); !haveIsArr {
+				matched := false
+				for _, elem := range av.ArrayValue.GetValues() {
+					if proto.Equal(hv, elem) {
+						matched = true
+						break
+					}
+				}
+				if matched {
+					continue
+				}
+				return k, valKind(hv), valKind(v), false
+			}
+		}
+		if !proto.Equal(hv, v) {
+			return k, valKind(hv), valKind(v), false
 		}
 	}
-	return true
+	return "", "", "", true
+}
+
+func propsMatch(have, want *commonpb.MapValue) bool {
+	_, _, _, ok := propsMismatch(have, want)
+	return ok
 }
 
 // friendSearchAllowed: a FriendSearch names whose rooms to look in, and each of them must be the
@@ -600,6 +707,25 @@ func memberOf(list []*mmpb.UserSession, user string) bool {
 	return false
 }
 
+func preservedConfigProps(cur, next *commonpb.MapValue) *commonpb.MapValue {
+	curFields, nextFields := cur.GetFields(), next.GetFields()
+	var keep map[string]*commonpb.Value
+	for _, k := range []string{"_BaseConfigName", "_AliasSuffix"} {
+		if _, has := nextFields[k]; !has {
+			if v, ok := curFields[k]; ok {
+				if keep == nil {
+					keep = map[string]*commonpb.Value{}
+				}
+				keep[k] = v
+			}
+		}
+	}
+	if keep == nil {
+		return nil
+	}
+	return &commonpb.MapValue{Fields: keep}
+}
+
 // SyncGameSession lets the host push its current session (properties, capacity, public flag).
 // Only the host: the first member is the one that created the farm.
 func (g *sessionServer) SyncGameSession(ctx context.Context, req *mmpb.SyncGameSessionRequest) (*mmpb.SyncGameSessionResponse, error) {
@@ -622,7 +748,13 @@ func (g *sessionServer) SyncGameSession(ctx context.Context, req *mmpb.SyncGameS
 	}
 	if in := req.GetGameSession(); !req.GetKeepAliveOnly() && in != nil {
 		if in.Properties != nil {
-			s.Properties = in.Properties
+			props := in.Properties
+			if titleOptions.ConfigProperties {
+				if keep := preservedConfigProps(s.Properties, in.Properties); keep != nil {
+					props = mergeFields(in.Properties, keep)
+				}
+			}
+			s.Properties = props
 		}
 		if in.GetMaxParticipantCount() > 0 {
 			s.MaxParticipantCount = in.GetMaxParticipantCount()
@@ -703,17 +835,23 @@ func (g *sessionServer) CreateGameSessionShortAlias(ctx context.Context, req *mm
 	}
 	gs := tenantFromCtx(ctx) + "/gameSessions/" + gsid
 	g.aliases[code] = gs
+	if titleOptions.ConfigProperties {
+		g.sessions[gsid].Properties = mergeFields(g.sessions[gsid].Properties, &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"_AliasSuffix": {ValueType: &commonpb.Value_StringValue{StringValue: code}},
+		}})
+	}
 	return &mmpb.GameSessionShortAlias{Name: tenantFromCtx(ctx) + shortAliases + code, GameSession: gs, ExpireTime: timestamppb.New(time.Now().Add(time.Hour))}, nil
 }
 
 func (g *sessionServer) GetGameSessionShortAlias(ctx context.Context, req *mmpb.GetGameSessionShortAliasRequest) (*mmpb.GameSessionShortAlias, error) {
+	code := strings.ToUpper(lastSeg(req.GetName())) // typed codes may come in any case
 	g.mu.Lock()
-	gs := g.aliases[strings.ToUpper(lastSeg(req.GetName()))] // typed codes may come in any case
+	gs := g.aliases[code]
 	g.mu.Unlock()
 	if gs == "" {
 		return nil, status.Errorf(codes.NotFound, "alias %q not found", req.GetName())
 	}
-	return &mmpb.GameSessionShortAlias{Name: req.GetName(), GameSession: gs, ExpireTime: timestamppb.New(time.Now().Add(time.Hour))}, nil
+	return &mmpb.GameSessionShortAlias{Name: tenantFromCtx(ctx) + shortAliases + code, GameSession: gs, ExpireTime: timestamppb.New(time.Now().Add(time.Hour))}, nil
 }
 
 // ---- connectivity ----
