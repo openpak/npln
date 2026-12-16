@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"regexp"
 	"strings"
@@ -31,7 +32,11 @@ var tenantShape = regexp.MustCompile(`^tenants/t-[0-9a-f]{8}-lp1$`)
 // refuses to start until NPLN_TENANT is set. opts, at most one, is what the title needs
 // different from Stardew (npln.Options).
 func Title(name, titleID, listen, healthListen, session, defaultTenant string, opts ...npln.Options) host.Title {
-	return host.Title{
+	var routes func(*http.ServeMux)
+	if len(opts) > 0 && opts[0].UploadRelay != "" {
+		routes = func(m *http.ServeMux) { npln.MountUploads(m, opts[0].UploadRelay) }
+	}
+	return host.Title{Routes: routes,
 		Name:         name,
 		Listen:       listen,
 		HealthListen: healthListen,

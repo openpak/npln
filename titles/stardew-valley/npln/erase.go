@@ -187,6 +187,11 @@ func (u *ugcStore) eraseUsers(set map[string]bool) int {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	n := 0
+	for uri, p := range u.pending {
+		if set[p.owner] {
+			delete(u.pending, uri)
+		}
+	}
 	for path, e := range u.docs {
 		drop := set[e.owner]
 		for _, s := range strings.Split(path, "/") {

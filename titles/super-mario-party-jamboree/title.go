@@ -15,4 +15,4 @@ const TitleID = "0100965017338000"
 
 // Title is this game's entry in the shared NPLN host: tenant port 21100, session 22250
 // (ports.md).
-var Title = stardewset.Title("super-mario-party-jamboree", TitleID, ":21100", ":21101", ":22250", "tenants/t-adf89f68-lp1", npln.Options{UGC: true})
+var Title = stardewset.Title("super-mario-party-jamboree", TitleID, ":21100", ":21101", ":22250", "tenants/t-adf89f68-lp1", npln.Options{UGC: true, UploadRelay: "jamboree"})

@@ -186,10 +186,11 @@ type Options struct {
 	// title without one keeps logging UNIMPLEMENTED for it, as before):
 	// CallerFirst puts the local player first in the ticket result, without changing room order.
 	CallerFirst bool
-	Matchmaker  bool // matchmaking.v1 Matchmaker: ticket pools, friend pools (matchmaker.go)
-	Messaging   bool // messaging.v1 Messaging (messaging.go)
-	UGC         bool // ugcstore.v1 Ugcstore and Screening (ugcstore.go)
-	Hydro       bool // hydro.v1 Datastore (hydro.go)
+	Matchmaker  bool   // matchmaking.v1 Matchmaker: ticket pools, friend pools (matchmaker.go)
+	Messaging   bool   // messaging.v1 Messaging (messaging.go)
+	UploadRelay string // fixed title slug for bounded attachment uploads
+	UGC         bool   // ugcstore.v1 Ugcstore and Screening (ugcstore.go)
+	Hydro       bool   // hydro.v1 Datastore (hydro.go)
 
 	// Referee publishes Splatoon 3's match verdicts on gamesync (referee.go).
 	Referee bool
@@ -251,7 +252,11 @@ func NewServer(creds credentials.TransportCredentials, tenant, appID string, tit
 		msgpb.RegisterMessagingServer(s, trackedMessaging(mm))
 	}
 	if titleOptions.UGC {
-		ugcpb.RegisterUgcstoreServer(s, trackedUGC(newUGCStore(envOr("NPLN_UGC_FILE", "ugcstore.json"))))
+		u := newUGCStore(envOr("NPLN_UGC_FILE", "ugcstore.json"))
+		if titleOptions.UploadRelay != "" {
+			u.relay = "https://web-lp1.share.srv.nintendo.net/_openpak/" + titleOptions.UploadRelay + "/"
+		}
+		ugcpb.RegisterUgcstoreServer(s, trackedUGC(u))
 		ugcpb.RegisterScreeningServer(s, &screening{})
 	}
 	if titleOptions.Hydro {

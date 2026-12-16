@@ -8,7 +8,7 @@ package npln
 // Trust: a document belongs to its first writer, and only the owner may change or delete it.
 // A path segment shaped like an NPLN user id ("u-" + 20 base32 letters) must be the caller's
 // own, so nobody writes into another player's slot first. Size limits bound every write.
-// Attachments and upload/attachment URIs are not served (Unimplemented).
+// Attachment writes require an enabled title relay. Download URIs are not served.
 //
 // Storage: every document, its owner and every short alias, as one JSON file (NPLN_UGC_FILE,
 // default ugcstore.json next to the JWT key's default), rewritten atomically after each change.
@@ -52,8 +52,10 @@ const (
 var userIDShape = regexp.MustCompile(`^u-[a-z2-7]{20}$`)
 
 type ugcEntry struct {
-	owner string // user id of the first writer
-	doc   *ugcpb.Document
+	attachment []byte
+	mime       string
+	owner      string // user id of the first writer
+	doc        *ugcpb.Document
 }
 
 type ugcAlias struct {
@@ -65,6 +67,8 @@ type ugcAlias struct {
 }
 
 type ugcStore struct {
+	relay   string
+	pending map[string]*pendingAttachment
 	ugcpb.UnimplementedUgcstoreServer
 	file string
 
@@ -84,8 +88,10 @@ func newUGCStore(file string) *ugcStore {
 }
 
 type ugcFileDoc struct {
-	Owner string          `json:"owner"`
-	Doc   json.RawMessage `json:"doc"`
+	Attachment []byte          `json:"attachment,omitempty"`
+	Mime       string          `json:"mime,omitempty"`
+	Owner      string          `json:"owner"`
+	Doc        json.RawMessage `json:"doc"`
 }
 
 type ugcFileData struct {
@@ -125,7 +131,7 @@ func (u *ugcStore) load() {
 	for _, fd := range data.Docs {
 		d := &ugcpb.Document{}
 		if protojson.Unmarshal(fd.Doc, d) == nil {
-			u.docs[d.GetName()] = &ugcEntry{owner: fd.Owner, doc: d}
+			u.docs[d.GetName()] = &ugcEntry{owner: fd.Owner, doc: d, attachment: fd.Attachment, mime: fd.Mime}
 		}
 	}
 	for _, a := range data.Aliases {
@@ -145,7 +151,7 @@ func (u *ugcStore) save() {
 		if err != nil {
 			continue
 		}
-		data.Docs = append(data.Docs, ugcFileDoc{Owner: e.owner, Doc: b})
+		data.Docs = append(data.Docs, ugcFileDoc{Owner: e.owner, Doc: b, Attachment: e.attachment, Mime: e.mime})
 	}
 	for _, a := range u.aliases {
 		data.Aliases = append(data.Aliases, a)
@@ -294,6 +300,7 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 	now := timestamppb.Now()
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	consumed := map[string]bool{}
 	staged := map[string]*ugcEntry{} // path -> new entry, nil = deleted
 	get := func(p string) *ugcEntry {
 		if e, ok := staged[p]; ok {
@@ -311,8 +318,20 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 			name = x.DeleteDocument.GetName()
 		case *ugcpb.WriteOperation_TransformDocument:
 			name = x.TransformDocument.GetName()
+		case *ugcpb.WriteOperation_SetAttachment:
+			name = x.SetAttachment.GetParent()
+		case *ugcpb.WriteOperation_UnsetAttachment:
+			name = x.UnsetAttachment.GetParent()
+		case *ugcpb.WriteOperation_ImportAttachment:
+			name = x.ImportAttachment.GetParent()
 		default:
-			return nil, status.Error(codes.Unimplemented, "attachments are not served")
+			return nil, status.Error(codes.InvalidArgument, "missing write operation")
+		}
+		switch op.GetOperationType().(type) {
+		case *ugcpb.WriteOperation_SetAttachment, *ugcpb.WriteOperation_UnsetAttachment, *ugcpb.WriteOperation_ImportAttachment:
+			if u.relay == "" {
+				return nil, status.Error(codes.Unimplemented, "attachments disabled")
+			}
 		}
 		_, path, err := docPath(ctx, name)
 		if err != nil {
@@ -324,6 +343,7 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 		}
 		next := &ugcEntry{owner: me, doc: &ugcpb.Document{Name: path, Fields: &commonpb.MapValue{}, CreateTime: now}}
 		if old != nil {
+			next.attachment, next.mime = old.attachment, old.mime
 			next.doc = proto.Clone(old.doc).(*ugcpb.Document)
 			if next.doc.Fields == nil {
 				next.doc.Fields = &commonpb.MapValue{}
@@ -332,6 +352,32 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 		next.doc.UpdateTime = now
 		res := &ugcpb.WriteResult{UpdateTime: now}
 		switch x := op.GetOperationType().(type) {
+		case *ugcpb.WriteOperation_SetAttachment:
+			a := x.SetAttachment
+			if a.GetPrecondition() != nil && a.GetExists() != (next.attachment != nil) {
+				return nil, status.Error(codes.FailedPrecondition, "attachment existence")
+			}
+			if len(a.GetBody()) == 0 || len(a.GetBody()) > maxAttachment {
+				return nil, status.Error(codes.InvalidArgument, "invalid attachment size")
+			}
+			next.attachment, next.mime = append([]byte(nil), a.GetBody()...), a.GetMimeType()
+		case *ugcpb.WriteOperation_UnsetAttachment:
+			if next.attachment == nil && !x.UnsetAttachment.GetForce() {
+				return nil, status.Error(codes.NotFound, "missing attachment")
+			}
+			if old == nil {
+				results = append(results, res)
+				continue
+			}
+			next.attachment, next.mime = nil, ""
+		case *ugcpb.WriteOperation_ImportAttachment:
+			uri := x.ImportAttachment.GetUri()
+			p := u.pending[uri]
+			if p == nil || p.owner != me || consumed[uri] || !time.Now().Before(p.expires) || p.body == nil {
+				return nil, status.Error(codes.FailedPrecondition, "upload unavailable")
+			}
+			consumed[uri] = true
+			next.attachment, next.mime = p.body, x.ImportAttachment.GetMimeType()
 		case *ugcpb.WriteOperation_UpdateDocument:
 			if err := preconditionOK(x.UpdateDocument.GetCurrentDocument(), old); err != nil {
 				return nil, err
@@ -367,6 +413,9 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 				res.TransformResults = append(res.TransformResults, applyTransform(next.doc.Fields, bt.GetFieldPath(), ft))
 			}
 		}
+		if len(next.mime) > 128 {
+			return nil, status.Error(codes.InvalidArgument, "attachment type too long")
+		}
 		if proto.Size(next.doc) > ugcMaxDoc {
 			return nil, status.Errorf(codes.InvalidArgument, "%s is over %d bytes", path, ugcMaxDoc)
 		}
@@ -377,19 +426,33 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 		results = append(results, res)
 	}
 	// a player's document count is checked once, on the commit's outcome
-	owned := 0
-	for p, e := range u.docs {
-		if _, changed := staged[p]; !changed && e.owner == me {
+	owned, total, personal := 0, 0, 0
+	count := func(e *ugcEntry) {
+		if e == nil {
+			return
+		}
+		total += len(e.attachment)
+		if e.owner == me {
 			owned++
+			personal += len(e.attachment)
+		}
+	}
+	for p, e := range u.docs {
+		if _, changed := staged[p]; !changed {
+			count(e)
 		}
 	}
 	for _, e := range staged {
-		if e != nil && e.owner == me {
-			owned++
-		}
+		count(e)
+	}
+	if personal > 4<<20 || total > 32<<20 {
+		return nil, status.Error(codes.ResourceExhausted, "attachment capacity")
 	}
 	if owned > ugcMaxPerOwner {
 		return nil, status.Errorf(codes.ResourceExhausted, "at most %d documents per player", ugcMaxPerOwner)
+	}
+	for uri := range consumed {
+		delete(u.pending, uri)
 	}
 	for p, e := range staged {
 		if e == nil {

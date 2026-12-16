@@ -74,3 +74,17 @@ not verify the peer connection.
 ## Additional title services
 
 Monster Hunter Rise enables Messaging for the authenticated RecvMessage stream. Pokémon Legends: Arceus enables Hydro for BatchCreateContent and related content operations. These registrations do not establish end-to-end multiplayer compatibility.
+
+## Wonder and Jamboree attachments
+
+The two titles accept inline attachment writes, removals and imports in
+`CommitDocuments`. Document ownership applies to every write. Non-resumable
+`IssueUploadUri` grants last five minutes and accept one upload up to 256 KiB
+through nx-share v0.1.5 or later. A successful commit consumes the grant.
+Failed batches leave it available until expiry. The server never downloads
+a caller-supplied URL.
+
+Limits are eight pending uploads per player, 128 per process, 4 MiB of
+attachments per player and 32 MiB per title. Attachments share the document
+store and its erasure lifecycle. Download URIs and resumable uploads remain
+unsupported. Keep the health listeners private and omit upload paths from logs.
