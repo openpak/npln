@@ -70,3 +70,7 @@ For a hardware check, use a fresh circle code, confirm both players can
 enter the world, then have the guest leave and rejoin. Repeat with the
 host and guest reversed. A successful room lookup or join alone does
 not verify the peer connection.
+
+## Additional title services
+
+Monster Hunter Rise enables Messaging for the authenticated RecvMessage stream. Pokémon Legends: Arceus enables Hydro for BatchCreateContent and related content operations. These registrations do not establish end-to-end multiplayer compatibility.
