@@ -11,6 +11,12 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.18.15 — 2026-12-16
+
+- **Idempotent `UnsetAttachment` and redacted `CommitDocuments` diagnostics** (`titles/stardew-valley/npln/`, openpak/prds#563):
+  - Make `WriteOperation_UnsetAttachment` idempotent when the target document has no attachment (fixing Super Mario Party Jamboree's initial profile commit after login, which clears an absent attachment with `force=false`). Ownership checks and missing-document no-op behavior remain intact.
+  - Log zero-PII rejection diagnostics (`[UGC] CommitDocuments reject op=... kind=... reason=...`) without document paths, user IDs, or upload URIs.
+
 ## v0.18.12 — 2026-12-15
 
 - Splatoon 3 accepts Canola picture imports with durable creator ownership and

@@ -86,5 +86,9 @@ a caller-supplied URL.
 
 Limits are eight pending uploads per player, 128 per process, 4 MiB of
 attachments per player and 32 MiB per title. Attachments share the document
-store and its erasure lifecycle. Download URIs and resumable uploads remain
-unsupported. Keep the health listeners private and omit upload paths from logs.
+store and its erasure lifecycle. `UnsetAttachment` succeeds idempotently when no
+attachment is present (ownership rules still apply and a standalone unset on a
+missing document creates no document). Rejected `CommitDocuments` batches log
+only the operation index, kind, and reason without paths, user IDs, or upload
+URIs. Download URIs and resumable uploads remain unsupported. Keep the health
+listeners private and omit upload paths from logs.

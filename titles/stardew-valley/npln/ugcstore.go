@@ -287,6 +287,14 @@ func addValues(cur, by *commonpb.Value) *commonpb.Value {
 	return &commonpb.Value{ValueType: &commonpb.Value_DoubleValue{DoubleValue: base + number(by)}}
 }
 
+func logUGCReject(idx, total int, opKind, reason string) {
+	if idx < 0 {
+		log.Printf("[UGC] CommitDocuments reject op=batch/%d kind=%s reason=%s", total, opKind, reason)
+		return
+	}
+	log.Printf("[UGC] CommitDocuments reject op=%d/%d kind=%s reason=%s", idx+1, total, opKind, reason)
+}
+
 func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumentsRequest) (*ugcpb.CommitDocumentsResponse, error) {
 	user, err := callerUser(ctx)
 	if err != nil {
@@ -294,7 +302,9 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 	}
 	me := lastSeg(user)
 	ops := req.GetWriteOperations()
-	if len(ops) > ugcMaxOps {
+	totalOps := len(ops)
+	if totalOps > ugcMaxOps {
+		logUGCReject(-1, totalOps, "batch", "too-many-ops")
 		return nil, status.Errorf(codes.InvalidArgument, "at most %d writes per commit", ugcMaxOps)
 	}
 	now := timestamppb.Now()
@@ -308,37 +318,51 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 		}
 		return u.docs[p]
 	}
-	results := make([]*ugcpb.WriteResult, 0, len(ops))
-	for _, op := range ops {
-		var name string
+	results := make([]*ugcpb.WriteResult, 0, totalOps)
+	for i, op := range ops {
+		var name, kind string
 		switch x := op.GetOperationType().(type) {
 		case *ugcpb.WriteOperation_UpdateDocument:
+			kind = "update"
 			name = x.UpdateDocument.GetDocument().GetName()
 		case *ugcpb.WriteOperation_DeleteDocument:
+			kind = "delete"
 			name = x.DeleteDocument.GetName()
 		case *ugcpb.WriteOperation_TransformDocument:
+			kind = "transform"
 			name = x.TransformDocument.GetName()
 		case *ugcpb.WriteOperation_SetAttachment:
+			kind = "set-attachment"
 			name = x.SetAttachment.GetParent()
 		case *ugcpb.WriteOperation_UnsetAttachment:
+			kind = "unset-attachment"
 			name = x.UnsetAttachment.GetParent()
 		case *ugcpb.WriteOperation_ImportAttachment:
+			kind = "import-attachment"
 			name = x.ImportAttachment.GetParent()
 		default:
+			logUGCReject(i, totalOps, "unknown", "missing-op")
 			return nil, status.Error(codes.InvalidArgument, "missing write operation")
 		}
 		switch op.GetOperationType().(type) {
 		case *ugcpb.WriteOperation_SetAttachment, *ugcpb.WriteOperation_UnsetAttachment, *ugcpb.WriteOperation_ImportAttachment:
 			if u.relay == "" {
+				logUGCReject(i, totalOps, kind, "attachments-disabled")
 				return nil, status.Error(codes.Unimplemented, "attachments disabled")
 			}
 		}
 		_, path, err := docPath(ctx, name)
 		if err != nil {
+			reason := "bad-path"
+			if status.Code(err) == codes.NotFound {
+				reason = "bad-tenant"
+			}
+			logUGCReject(i, totalOps, kind, reason)
 			return nil, err
 		}
 		old := get(path)
 		if err := mayWrite(path, me, old); err != nil {
+			logUGCReject(i, totalOps, kind, "not-owner")
 			return nil, err
 		}
 		next := &ugcEntry{owner: me, doc: &ugcpb.Document{Name: path, Fields: &commonpb.MapValue{}, CreateTime: now}}
@@ -355,16 +379,16 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 		case *ugcpb.WriteOperation_SetAttachment:
 			a := x.SetAttachment
 			if a.GetPrecondition() != nil && a.GetExists() != (next.attachment != nil) {
+				logUGCReject(i, totalOps, kind, "attachment-precondition")
 				return nil, status.Error(codes.FailedPrecondition, "attachment existence")
 			}
 			if len(a.GetBody()) == 0 || len(a.GetBody()) > maxAttachment {
+				logUGCReject(i, totalOps, kind, "attachment-size")
 				return nil, status.Error(codes.InvalidArgument, "invalid attachment size")
 			}
 			next.attachment, next.mime = append([]byte(nil), a.GetBody()...), a.GetMimeType()
 		case *ugcpb.WriteOperation_UnsetAttachment:
-			if next.attachment == nil && !x.UnsetAttachment.GetForce() {
-				return nil, status.Error(codes.NotFound, "missing attachment")
-			}
+			// Clearing an absent attachment is idempotent (e.g. Jamboree initial profile commit).
 			if old == nil {
 				results = append(results, res)
 				continue
@@ -374,12 +398,14 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 			uri := x.ImportAttachment.GetUri()
 			p := u.pending[uri]
 			if p == nil || p.owner != me || consumed[uri] || !time.Now().Before(p.expires) || p.body == nil {
+				logUGCReject(i, totalOps, kind, "upload-unavailable")
 				return nil, status.Error(codes.FailedPrecondition, "upload unavailable")
 			}
 			consumed[uri] = true
 			next.attachment, next.mime = p.body, x.ImportAttachment.GetMimeType()
 		case *ugcpb.WriteOperation_UpdateDocument:
 			if err := preconditionOK(x.UpdateDocument.GetCurrentDocument(), old); err != nil {
+				logUGCReject(i, totalOps, kind, "precondition")
 				return nil, err
 			}
 			in := x.UpdateDocument.GetDocument().GetFields()
@@ -399,6 +425,7 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 			}
 		case *ugcpb.WriteOperation_DeleteDocument:
 			if err := preconditionOK(x.DeleteDocument.GetCurrentDocument(), old); err != nil {
+				logUGCReject(i, totalOps, kind, "precondition")
 				return nil, err
 			}
 			staged[path] = nil
@@ -414,9 +441,11 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 			}
 		}
 		if len(next.mime) > 128 {
+			logUGCReject(i, totalOps, kind, "mime-too-long")
 			return nil, status.Error(codes.InvalidArgument, "attachment type too long")
 		}
 		if proto.Size(next.doc) > ugcMaxDoc {
+			logUGCReject(i, totalOps, kind, "doc-too-large")
 			return nil, status.Errorf(codes.InvalidArgument, "%s is over %d bytes", path, ugcMaxDoc)
 		}
 		if old != nil {
@@ -446,9 +475,11 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 		count(e)
 	}
 	if personal > 4<<20 || total > 32<<20 {
+		logUGCReject(-1, totalOps, "batch", "attachment-capacity")
 		return nil, status.Error(codes.ResourceExhausted, "attachment capacity")
 	}
 	if owned > ugcMaxPerOwner {
+		logUGCReject(-1, totalOps, "batch", "max-docs-per-owner")
 		return nil, status.Errorf(codes.ResourceExhausted, "at most %d documents per player", ugcMaxPerOwner)
 	}
 	for uri := range consumed {
