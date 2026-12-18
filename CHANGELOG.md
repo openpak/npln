@@ -11,6 +11,13 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.18.17 — 2026-12-18
+
+- **Monster Hunter Rise lobby discovery and `CanParticipate` mirroring** (`titles/monster-hunter-rise/`, `titles/stardew-valley/npln/`, openpak/prds#595):
+  - Track each session's matchmaking config name so `Lobby_MR_*` queries only return `Lobby4Max_MR` sessions (and never `NormalQuest14_MR_V2` quest sessions).
+  - Add opt-in `Options.IndexedSessionProperties` (enabled on `monster-hunter-rise`) so `QueryGameSessions` matches shared keys strictly (`Gr`), skips unmapped named search parameters (`AssetAndReVersion`, `Guid00`–`Guid03`, rank bounds, target/quest/language) until the `0`–`14` slot mapping is measured, enforces `friendSearchAllowed` on user-scoped queries, and restricts open queries to `IsPublic && CanParticipate`.
+  - Mirror boolean `cp` (`CanParticipate`) alongside `ip` (`IsPublic`) in Gamesync `mirrorProps` (ignoring non-boolean values).
+
 ## v0.18.16 — 2026-12-16
 
 - **Super Mario Party Jamboree lobby config properties, short-alias normalization, and `QueryGameSessions` matching/diagnostics** (`titles/super-mario-party-jamboree/`, `titles/stardew-valley/npln/`, openpak/prds#568):

@@ -48,6 +48,7 @@ type sessionServer struct {
 	members  map[string][]*mmpb.UserSession             // session id -> participants
 	aliases  map[string]string                          // short code -> session name
 	pools    map[string]string                          // session id -> Matchmaker pool key, for pool sessions only
+	configs  map[string]string                          // session id -> matchmaking config last segment
 	versions map[string]string                          // session id -> its creator's title version (appversion.go)
 	hosts    map[string]roomHost                        // session id -> its host's routing input (federation.go)
 }
@@ -59,6 +60,7 @@ func newSessionServer() *sessionServer {
 		members:  map[string][]*mmpb.UserSession{},
 		aliases:  map[string]string{},
 		pools:    map[string]string{},
+		configs:  map[string]string{},
 		versions: map[string]string{},
 		hosts:    map[string]roomHost{},
 	}
@@ -244,6 +246,7 @@ func (g *sessionServer) CreateGameSessionCreationTicket(ctx context.Context, req
 	for gsid, mem := range g.members {
 		if _, pooled := g.pools[gsid]; !pooled && len(mem) > 0 && mem[0].GetUser() == hostUser {
 			delete(g.sessions, gsid)
+			delete(g.configs, gsid)
 			delete(g.versions, gsid)
 			delete(g.hosts, gsid)
 			delete(g.members, gsid)
@@ -252,6 +255,7 @@ func (g *sessionServer) CreateGameSessionCreationTicket(ctx context.Context, req
 	}
 	g.tickets[lastSeg(ticketName)] = t
 	g.sessions[lastSeg(gsName)] = room
+	g.configs[lastSeg(gsName)] = lastSeg(cfg)
 	g.versions[lastSeg(gsName)] = callerVersion(ctx)
 	g.hosts[lastSeg(gsName)] = hostOf(lastSeg(hostUser))
 	g.addMember(lastSeg(gsName), &mmpb.UserSession{Name: userSess, User: hostUD.GetUser(), State: mmpb.UserSession_ACTIVE, Team: hostUD.GetTeam(), Attributes: hostUD.GetAttributes(), LatencyData: hostUD.GetLatencyData(), CreateTime: timestamppb.Now()})
@@ -347,6 +351,7 @@ func (g *sessionServer) CancelGameSessionCreationTicket(ctx context.Context, req
 	gsid := lastSeg(t.GetGameSession().GetName())
 	delete(g.tickets, id)
 	delete(g.sessions, gsid)
+	delete(g.configs, gsid)
 	delete(g.versions, gsid)
 	delete(g.hosts, gsid)
 	delete(g.members, gsid)
@@ -417,7 +422,8 @@ func (g *sessionServer) BatchGetGameSessions(ctx context.Context, req *mmpb.Batc
 // ponytail: linear scan; fine for a private network.
 func (g *sessionServer) QueryGameSessions(ctx context.Context, req *mmpb.QueryGameSessionsRequest) (*mmpb.QueryGameSessionsResponse, error) {
 	diag("QueryGameSessions", req)
-	if lastSeg(req.GetGameSessionSearchConfig()) == "FriendSearch" {
+	searchCfg := lastSeg(req.GetGameSessionSearchConfig())
+	if searchCfg == "FriendSearch" || (titleOptions.IndexedSessionProperties && len(req.GetUsers()) > 0) {
 		if err := friendSearchAllowed(ctx, req.GetUsers()); err != nil {
 			return nil, err
 		}
@@ -443,12 +449,28 @@ func (g *sessionServer) QueryGameSessions(ctx context.Context, req *mmpb.QueryGa
 			log.Printf("[MM] QueryGameSessions: %s hidden (version %s, caller %s)", redact.Tag(id), g.versions[id], mine)
 			continue
 		}
+		if titleOptions.IndexedSessionProperties {
+			if sessCfg := g.configs[id]; !searchConfigMatchesSession(searchCfg, sessCfg) {
+				recordSkip(id, fmt.Sprintf("cfg(have=%s want=%s)", sessCfg, searchCfg))
+				continue
+			}
+		}
 		full := g.withMembers(id, viewer)
+		if titleOptions.IndexedSessionProperties && len(req.GetUsers()) == 0 {
+			if !full.GetIsPublic() {
+				recordSkip(id, "private")
+				continue
+			}
+			if !full.GetCanParticipate() {
+				recordSkip(id, "closed")
+				continue
+			}
+		}
 		if req.GetMinVacancyCount() > 0 && full.MaxParticipantCount-full.CurrentParticipantCount < req.GetMinVacancyCount() {
 			recordSkip(id, "vacancy")
 			continue
 		}
-		if k, haveKind, wantKind, ok := propsMismatch(full.GetProperties(), req.GetProperties()); !ok {
+		if k, haveKind, wantKind, ok := propsMismatch(full.GetProperties(), req.GetProperties(), titleOptions.IndexedSessionProperties); !ok {
 			recordSkip(id, fmt.Sprintf("props(key=%s have=%s want=%s)", k, haveKind, wantKind))
 			continue
 		}
@@ -458,7 +480,7 @@ func (g *sessionServer) QueryGameSessions(ctx context.Context, req *mmpb.QueryGa
 		}
 		out.GameSessions = append(out.GameSessions, full)
 	}
-	log.Printf("[MM] QueryGameSessions cfg=%s users=%d props=%s active=%d -> %d session(s)", lastSeg(req.GetGameSessionSearchConfig()), len(req.GetUsers()), propSchema(req.GetProperties()), active, len(out.GameSessions))
+	log.Printf("[MM] QueryGameSessions cfg=%s users=%d props=%s active=%d -> %d session(s)", searchCfg, len(req.GetUsers()), propSchema(req.GetProperties()), active, len(out.GameSessions))
 	if len(out.GameSessions) == 0 {
 		for _, line := range skips {
 			log.Print(line)
@@ -522,9 +544,27 @@ func propSchema(m *commonpb.MapValue) string {
 	return strings.Join(parts, ",")
 }
 
+// searchConfigMatchesSession keeps lobby searches scoped to lobby sessions and quest searches
+// scoped to quest sessions on titles using IndexedSessionProperties (e.g. Monster Hunter Rise's
+// Lobby_MR_* vs Lobby4Max_MR and NormalQuest14_MR_V2).
+func searchConfigMatchesSession(searchCfg, sessCfg string) bool {
+	if searchCfg == "" || sessCfg == "" {
+		return true
+	}
+	if strings.HasPrefix(searchCfg, "Lobby") {
+		return strings.HasPrefix(sessCfg, "Lobby")
+	}
+	if strings.Contains(searchCfg, "Quest") {
+		return strings.Contains(sessCfg, "Quest")
+	}
+	return true
+}
+
 // propsMismatch checks every requested property against have; empty/NullValue entries act as
 // "any", and an ArrayValue query against a scalar stored property matches any listed element.
-func propsMismatch(have, want *commonpb.MapValue) (string, string, string, bool) {
+// When ignoreUnmapped is true (IndexedSessionProperties), query keys absent from have are skipped
+// while keys present on have (such as "Gr") still match strictly.
+func propsMismatch(have, want *commonpb.MapValue, ignoreUnmapped bool) (string, string, string, bool) {
 	fields := want.GetFields()
 	if len(fields) == 0 {
 		return "", "", "", true
@@ -543,7 +583,10 @@ func propsMismatch(have, want *commonpb.MapValue) (string, string, string, bool)
 		if _, isNull := v.GetValueType().(*commonpb.Value_NullValue); isNull {
 			continue
 		}
-		hv := haveFields[k]
+		hv, exists := haveFields[k]
+		if !exists && ignoreUnmapped {
+			continue
+		}
 		if av, isArr := v.GetValueType().(*commonpb.Value_ArrayValue); isArr && len(av.ArrayValue.GetValues()) > 0 && hv != nil {
 			if _, haveIsArr := hv.GetValueType().(*commonpb.Value_ArrayValue); !haveIsArr {
 				matched := false
@@ -567,7 +610,7 @@ func propsMismatch(have, want *commonpb.MapValue) (string, string, string, bool)
 }
 
 func propsMatch(have, want *commonpb.MapValue) bool {
-	_, _, _, ok := propsMismatch(have, want)
+	_, _, _, ok := propsMismatch(have, want, false)
 	return ok
 }
 
@@ -664,6 +707,7 @@ func (g *sessionServer) dropMember(gsid, user string) {
 	_, pooled := g.pools[gsid]
 	if !pooled && lastSeg(list[0].GetUser()) == lastSeg(user) {
 		delete(g.sessions, gsid)
+		delete(g.configs, gsid)
 		delete(g.versions, gsid)
 		delete(g.hosts, gsid)
 		delete(g.members, gsid)
@@ -682,6 +726,7 @@ func (g *sessionServer) dropMember(gsid, user string) {
 	}
 	if pooled && len(kept) == 0 { // a pool has no host: it closes with its last member
 		delete(g.sessions, gsid)
+		delete(g.configs, gsid)
 		delete(g.versions, gsid)
 		delete(g.hosts, gsid)
 		delete(g.members, gsid)

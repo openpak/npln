@@ -56,6 +56,7 @@ func TestWriteMirrorsPrpIntoSession(t *testing.T) {
 			"_Pia_SystemData": {ValueType: &commonpb.Value_BytesValue{BytesValue: []byte("spoofed")}},
 		}}}},
 		"ip": {ValueType: &commonpb.Value_BooleanValue{BooleanValue: true}},
+		"cp": {ValueType: &commonpb.Value_BooleanValue{BooleanValue: true}},
 	}}
 	if _, err := g.WriteDocuments(gsCtx("u-guest", "g1", guestUss), &gspb.WriteDocumentsRequest{
 		WriteOperations: []*gspb.WriteOperation{gsUpdateOp("docs/__gs/m", guestDoc)},
@@ -69,13 +70,17 @@ func TestWriteMirrorsPrpIntoSession(t *testing.T) {
 	if s.GetIsPublic() {
 		t.Fatal("non-host mirrored ip into IsPublic")
 	}
+	if s.GetCanParticipate() {
+		t.Fatal("non-host mirrored cp into CanParticipate")
+	}
 
-	// Host write carrying prp/ip mirrors into GameSession.
+	// Host write carrying prp/ip/cp mirrors into GameSession.
 	hostDoc := &commonpb.MapValue{Fields: map[string]*commonpb.Value{
 		"prp": {ValueType: &commonpb.Value_MapValue{MapValue: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
 			"_Pia_SystemData": {ValueType: &commonpb.Value_BytesValue{BytesValue: []byte("new+appdata")}},
 		}}}},
 		"ip": {ValueType: &commonpb.Value_BooleanValue{BooleanValue: true}},
+		"cp": {ValueType: &commonpb.Value_BooleanValue{BooleanValue: true}},
 	}}
 	if _, err := g.WriteDocuments(gsCtx("u-host", "g1", hostUss), &gspb.WriteDocumentsRequest{
 		WriteOperations: []*gspb.WriteOperation{gsUpdateOp("docs/__pgn/All/__stu/"+hostUss, hostDoc)},
@@ -87,6 +92,23 @@ func TestWriteMirrorsPrpIntoSession(t *testing.T) {
 	}
 	if !s.GetIsPublic() {
 		t.Fatal("ip not mirrored into IsPublic")
+	}
+	if !s.GetCanParticipate() {
+		t.Fatal("cp not mirrored into CanParticipate")
+	}
+
+	// Non-boolean ip/cp values must not overwrite existing flags.
+	badTypes := &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+		"ip": {ValueType: &commonpb.Value_StringValue{StringValue: "nope"}},
+		"cp": {ValueType: &commonpb.Value_IntegerValue{IntegerValue: 0}},
+	}}
+	if _, err := g.WriteDocuments(gsCtx("u-host", "g1", hostUss), &gspb.WriteDocumentsRequest{
+		WriteOperations: []*gspb.WriteOperation{gsUpdateOp("docs/__gs/m", badTypes)},
+	}); err != nil {
+		t.Fatalf("host non-bool write failed: %v", err)
+	}
+	if !s.GetIsPublic() || !s.GetCanParticipate() {
+		t.Fatalf("non-boolean ip/cp overwrote flags: isPublic=%v canParticipate=%v", s.GetIsPublic(), s.GetCanParticipate())
 	}
 }
 

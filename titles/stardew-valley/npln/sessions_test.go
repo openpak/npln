@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	commonpb "github.com/openpak/npln/proto/common"
@@ -607,5 +608,150 @@ func TestQueryGameSessionsPropsMatchAndSkipLog(t *testing.T) {
 		if strings.Contains(logged, secret) {
 			t.Fatalf("log leaked secret %q:\n%s", secret, logged)
 		}
+	}
+}
+
+func TestIndexedSessionPropertiesQuery(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	t.Setenv("NX_INTERNAL_KEY", "k")
+	defer func() { titleOptions = Options{} }()
+
+	accounts := map[uint64]string{
+		1: `{"pid":1,"baas_user_id":"1111111111111111","friends":[{"pid":2,"baas_user_id":"2222222222222222"}]}`,
+		2: `{"pid":2,"baas_user_id":"2222222222222222","friends":[{"pid":1,"baas_user_id":"1111111111111111"}]}`,
+		3: `{"pid":3,"baas_user_id":"3333333333333333","friends":[]}`,
+		4: `{"pid":4,"baas_user_id":"4444444444444444","friends":[]}`,
+	}
+	adapter := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ PID uint64 }
+		json.NewDecoder(r.Body).Decode(&in)
+		fmt.Fprint(w, accounts[in.PID])
+	}))
+	defer adapter.Close()
+	oldURL := adapterURL
+	adapterURL = adapter.URL
+	defer func() { adapterURL = oldURL }()
+
+	intVal := func(n int64) *commonpb.Value {
+		return &commonpb.Value{ValueType: &commonpb.Value_IntegerValue{IntegerValue: n}}
+	}
+	bytesVal := func(b []byte) *commonpb.Value {
+		return &commonpb.Value{ValueType: &commonpb.Value_BytesValue{BytesValue: b}}
+	}
+
+	hostUID := userID("1111111111111111")
+	friendUID := userID("2222222222222222")
+	strangerUID := userID("3333333333333333")
+	questHostUID := userID("4444444444444444")
+
+	g := newSessionServer()
+	if _, err := g.CreateGameSessionCreationTicket(bearerCtx(1, hostUID), &mmpb.CreateGameSessionCreationTicketRequest{
+		GameSessionCreationTicket: &mmpb.GameSessionCreationTicket{
+			MatchmakingConfig: "tenants/current/matchmakingConfigs/Lobby4Max_MR",
+			GameSession: &mmpb.GameSession{
+				Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+					"0":        intVal(100),
+					"1":        intVal(200),
+					"CustProp": bytesVal([]byte{1, 2, 3}),
+					"Gr":       intVal(1),
+				}},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var lobbyID string
+	for id := range g.sessions {
+		lobbyID = id
+	}
+	if _, err := g.CreateGameSessionCreationTicket(bearerCtx(4, questHostUID), &mmpb.CreateGameSessionCreationTicketRequest{
+		GameSessionCreationTicket: &mmpb.GameSessionCreationTicket{
+			MatchmakingConfig: "tenants/current/matchmakingConfigs/NormalQuest14_MR_V2",
+			GameSession: &mmpb.GameSession{
+				Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+					"0":  intVal(50),
+					"Gr": intVal(1),
+				}},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	normalReq := &mmpb.QueryGameSessionsRequest{
+		GameSessionSearchConfig: "tenants/current/gameSessionSearchConfigs/Lobby_MR_Normal_0321",
+		Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"Gr":                      intVal(1),
+			"Guid00":                  intVal(0),
+			"HuntingTargetType":       {},
+			"LanguageType":            intVal(3),
+			"RecruitHunterRankBottom": intVal(1),
+			"RecruitHunterRankTop":    intVal(999),
+		}},
+	}
+
+	// Default (option off): unmapped named keys still fail strictly.
+	titleOptions = Options{}
+	if q, err := g.QueryGameSessions(bearerCtx(2, friendUID), normalReq); err != nil || len(q.GetGameSessions()) != 0 {
+		t.Fatalf("option off: got len=%d err=%v, want 0", len(q.GetGameSessions()), err)
+	}
+
+	// Option on: Lobby_MR_Normal_0321 returns only Lobby4Max_MR, not NormalQuest14_MR_V2.
+	titleOptions = Options{IndexedSessionProperties: true}
+	q, err := g.QueryGameSessions(bearerCtx(2, friendUID), normalReq)
+	if err != nil || len(q.GetGameSessions()) != 1 || lastSeg(q.GetGameSessions()[0].GetName()) != lobbyID {
+		t.Fatalf("normal search: got len=%d err=%v, want lobby %s", len(q.GetGameSessions()), err, lobbyID)
+	}
+
+	// Shared key mismatch (Gr) still rejects.
+	wrongGr := proto.Clone(normalReq).(*mmpb.QueryGameSessionsRequest)
+	wrongGr.Properties.Fields["Gr"] = intVal(2)
+	if q, err := g.QueryGameSessions(bearerCtx(2, friendUID), wrongGr); err != nil || len(q.GetGameSessions()) != 0 {
+		t.Fatalf("wrong Gr: got len=%d err=%v, want 0", len(q.GetGameSessions()), err)
+	}
+
+	// Quest search returns only NormalQuest14_MR_V2.
+	q, err = g.QueryGameSessions(bearerCtx(2, friendUID), &mmpb.QueryGameSessionsRequest{
+		GameSessionSearchConfig: "tenants/current/gameSessionSearchConfigs/Quest_MR_Normal",
+		Properties:              &commonpb.MapValue{Fields: map[string]*commonpb.Value{"Gr": intVal(1), "QuestId": intVal(7)}},
+	})
+	if err != nil || len(q.GetGameSessions()) != 1 || lastSeg(q.GetGameSessions()[0].GetName()) == lobbyID {
+		t.Fatalf("quest search: got len=%d err=%v, want quest session only", len(q.GetGameSessions()), err)
+	}
+
+	// Private lobby is hidden from open search, still visible to a friend, blocked from a stranger.
+	g.sessions[lobbyID].IsPublic = false
+	if q, err := g.QueryGameSessions(bearerCtx(2, friendUID), normalReq); err != nil || len(q.GetGameSessions()) != 0 {
+		t.Fatalf("private lobby in open search: got len=%d err=%v, want 0", len(q.GetGameSessions()), err)
+	}
+	friendReq := &mmpb.QueryGameSessionsRequest{
+		GameSessionSearchConfig: "tenants/current/gameSessionSearchConfigs/Lobby_MR_Other_0321",
+		Users:                   []string{"tenants/current/users/" + hostUID},
+		Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"AssetAndReVersion":       intVal(1602),
+			"Gr":                      intVal(1),
+			"Guid00":                  {},
+			"RecruitHunterRankBottom": intVal(1),
+			"RecruitHunterRankTop":    intVal(999),
+		}},
+	}
+	if q, err := g.QueryGameSessions(bearerCtx(2, friendUID), friendReq); err != nil || len(q.GetGameSessions()) != 1 {
+		t.Fatalf("friend search on private lobby: got len=%d err=%v, want 1", len(q.GetGameSessions()), err)
+	}
+	if _, err := g.QueryGameSessions(bearerCtx(3, strangerUID), friendReq); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("stranger friend search: got %v, want PermissionDenied", err)
+	}
+
+	// Closed lobby (CanParticipate=false) is hidden from open search.
+	g.sessions[lobbyID].IsPublic = true
+	g.sessions[lobbyID].CanParticipate = false
+	if q, err := g.QueryGameSessions(bearerCtx(2, friendUID), normalReq); err != nil || len(q.GetGameSessions()) != 0 {
+		t.Fatalf("closed lobby in open search: got len=%d err=%v, want 0", len(q.GetGameSessions()), err)
+	}
+
+	// Config map entry is cleaned up when the host leaves.
+	g.dropMember(lobbyID, Tenant+"/users/"+hostUID)
+	if _, exists := g.configs[lobbyID]; exists {
+		t.Fatalf("configs[%s] leaked after host left", lobbyID)
 	}
 }

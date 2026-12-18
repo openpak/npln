@@ -179,6 +179,14 @@ type Options struct {
 	// gamesync `mcn` the session's own config name instead of Stardew's "Farm4Player".
 	ConfigProperties bool
 
+	// IndexedSessionProperties adapts QueryGameSessions for titles (such as Monster Hunter Rise)
+	// that store session attributes under numeric keys ("0".."14") while querying with named
+	// GameSessionSearchConfig parameters (e.g. AssetAndReVersion, Guid00..03, Recruit*/Self*).
+	// Shared keys present on the session (such as "Gr") still match strictly, named query keys
+	// absent from the session are skipped, Lobby_* queries only match Lobby* sessions, user
+	// queries enforce friendSearchAllowed, and open queries require IsPublic && CanParticipate.
+	IndexedSessionProperties bool
+
 	// UnionCircle uses explicit roster writes and ordered peer messages.
 	UnionCircle bool
 

@@ -962,12 +962,12 @@ func (g *gamesyncServer) apply(ctx context.Context, ops []*gspb.WriteOperation) 
 
 // mirrorProps republishes a written document's `prp` map (the Pia session properties — the
 // host's UpdateNetworkProperty job writes `prp._Pia_SystemData` with the lobby application data
-// appended, plus `ip`) into the farm's GameSession, so QueryGameSessions hands searchers the
-// updated blob. Nintendo's backend does the same (__gs/m.prp).
+// appended, plus `ip` and `cp`) into the farm's GameSession, so QueryGameSessions hands searchers
+// the updated blob and visibility/participation flags. Nintendo's backend does the same (__gs/m).
 // Caller holds g.mu; lock order g.mu -> g.mm.mu as in roomFields.
 func (g *gamesyncServer) mirrorProps(gsid string, doc *commonpb.MapValue) {
-	prp, ip := doc.GetFields()["prp"].GetMapValue(), doc.GetFields()["ip"]
-	if gsid == "" || (prp == nil && ip == nil) {
+	prp, ip, cp := doc.GetFields()["prp"].GetMapValue(), doc.GetFields()["ip"], doc.GetFields()["cp"]
+	if gsid == "" || (prp == nil && ip == nil && cp == nil) {
 		return
 	}
 	g.mm.mu.Lock()
@@ -980,8 +980,11 @@ func (g *gamesyncServer) mirrorProps(gsid string, doc *commonpb.MapValue) {
 		s.Properties = mergeFields(s.Properties, prp)
 		log.Printf("[GS] mirror prp -> farm %s properties=%s", redact.Tag(gsid), fieldKeys(s.Properties))
 	}
-	if ip != nil {
-		s.IsPublic = ip.GetBooleanValue()
+	if b, ok := ip.GetValueType().(*commonpb.Value_BooleanValue); ok {
+		s.IsPublic = b.BooleanValue
+	}
+	if b, ok := cp.GetValueType().(*commonpb.Value_BooleanValue); ok {
+		s.CanParticipate = b.BooleanValue
 	}
 }
 

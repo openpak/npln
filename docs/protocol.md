@@ -21,6 +21,12 @@ Stardew Valley and Splatoon 3 use instead of NEX.
   `QueryGameSessions` treats both empty values and `NullValue` properties as wildcards,
   supports `ArrayValue` scalar membership queries, and logs zero-PII property schema
   mismatch diagnostics when active sessions yield zero matches.
+  `IndexedSessionProperties` adapts `QueryGameSessions` for titles whose sessions store
+  attributes under numeric keys while querying with named search parameters: shared keys
+  present on the session still match strictly, unmapped named keys are skipped, `Lobby*`
+  queries only match `Lobby*` sessions (and `Quest` queries only match `Quest` sessions),
+  user-scoped queries enforce `friendSearchAllowed`, and open queries require
+  `IsPublic` and `CanParticipate`.
 
 ## Bans
 
@@ -80,7 +86,7 @@ not verify the peer connection.
 
 ## Additional title services
 
-Monster Hunter Rise enables Messaging for the authenticated RecvMessage stream. Pokémon Legends: Arceus enables Hydro for BatchCreateContent and related content operations. These registrations do not establish end-to-end multiplayer compatibility.
+Monster Hunter Rise enables `Messaging` for the authenticated `RecvMessage` stream and `IndexedSessionProperties` so named `Lobby_MR_*` queries can discover `Lobby4Max_MR` lobbies stored under numeric property keys (`0`–`14`, matching shared key `Gr` strictly and scoping open queries to public, joinable lobby sessions). Until the exact `0`–`14` slot layout is measured, server-side search filters and `Guid00`–`Guid03` Lobby ID filtering are not evaluated. Pokémon Legends: Arceus enables Hydro for BatchCreateContent and related content operations. These registrations do not establish end-to-end multiplayer compatibility.
 
 ## Wonder and Jamboree attachments
 

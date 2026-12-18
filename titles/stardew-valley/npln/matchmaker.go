@@ -199,6 +199,7 @@ func (m *matchmaker) newPool(ctx context.Context, t *mmpb.MatchmakingTicket, key
 	}
 	gsid := lastSeg(gsName)
 	m.rooms.sessions[gsid] = s
+	m.rooms.configs[gsid] = cfg
 	m.rooms.pools[gsid] = key
 	m.rooms.versions[gsid] = callerVersion(ctx)
 	m.rooms.hosts[gsid] = hostOf(lastSeg(ud.GetUser())) // a pool's host is the player who opened it
