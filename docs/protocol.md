@@ -27,6 +27,10 @@ Stardew Valley and Splatoon 3 use instead of NEX.
   queries only match `Lobby*` sessions (and `Quest` queries only match `Quest` sessions),
   user-scoped queries enforce `friendSearchAllowed`, and open queries require
   `IsPublic` and `CanParticipate`.
+  Gamesync overlays partial client writes to `docs/__gs/{f,m,r,n,ck}` onto the
+  server-synthesized room document on both reads and live deliveries, deep-merging `prp`
+  from the matchmaking `GameSession` and mirroring host updates to `ip`, `cp` and `pw`
+  before delivery so partial status writes never strip lobby properties or password fields.
 
 ## Bans
 

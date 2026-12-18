@@ -488,3 +488,183 @@ func TestGamesyncPartialStationWritePreservesUserSessionFields(t *testing.T) {
 		t.Fatalf("station fields mismatch: upcsid=%d d=%q", f["upcsid"].GetIntegerValue(), f["d"].GetStringValue())
 	}
 }
+
+// Partial client writes to docs/__gs/m (such as Monster Hunter Rise writing {cp,ebf,ip} right
+// after lobby creation) must preserve server-synthesized room settings (prp, pw, bfmax, bfmin)
+// on both subsequent reads (fields) and live watcher deliveries (deliver), and partial Room
+// Options edits must deep-merge prp and mirror pw/ip/cp into GameSession.
+func TestGamesyncPartialRoomDocPreservesSettingsAndPrp(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	mm := newSessionServer()
+	hostUss := "55555555-aaaa-5555"
+	mm.sessions["lobby1"] = &mmpb.GameSession{
+		Name:                Tenant + "/gameSessions/lobby1",
+		State:               mmpb.GameSession_ACTIVE,
+		Host:                "198.51.100.10",
+		Port:                22280,
+		MaxParticipantCount: 4,
+		IsPublic:            true,
+		CanParticipate:      true,
+		Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"0":        gsInt(100),
+			"1":        gsInt(200),
+			"CustProp": {ValueType: &commonpb.Value_BytesValue{BytesValue: []byte{1, 2, 3}}},
+			"Gr":       gsInt(1),
+		}},
+	}
+	mm.members["lobby1"] = []*mmpb.UserSession{{
+		Name: Tenant + "/gameSessions/lobby1/userSessions/" + hostUss,
+		User: Tenant + "/users/u-host",
+	}}
+
+	g := newGamesync(mm)
+	g.sess[hostUss] = &gsSession{uid: "u-host", uss: hostUss, gsid: "lobby1", rank: 1}
+	ctx := gsCtx("u-host", "lobby1", hostUss)
+
+	// Install a watcher subscribed to docs/__gs/m to verify deliver() also emits complete room docs.
+	tgt := &target{tid: "1", docs: []string{"docs/__gs/m"}}
+	w := &watcher{
+		gsid:     "lobby1",
+		targets:  map[string]*target{"1": tgt},
+		events:   make(chan watchEvent, 8),
+		overflow: make(chan struct{}, 1),
+		wake:     make(chan struct{}, 1),
+	}
+	g.mu.Lock()
+	g.watchers[w] = struct{}{}
+	g.mu.Unlock()
+	defer func() {
+		g.mu.Lock()
+		delete(g.watchers, w)
+		g.mu.Unlock()
+	}()
+
+	// 1. MHR writes only {cp, ebf, ip} to docs/__gs/m before subscribing.
+	if _, err := g.WriteDocuments(ctx, &gspb.WriteDocumentsRequest{
+		WriteOperations: []*gspb.WriteOperation{
+			gsUpdateOp("docs/__gs/m", &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+				"cp":  gsBool(true),
+				"ebf": gsBool(false),
+				"ip":  gsBool(true),
+			}}),
+		},
+	}); err != nil {
+		t.Fatalf("WriteDocuments partial flags: %v", err)
+	}
+
+	checkRoomDoc := func(label string, f map[string]*commonpb.Value, want0, want1 int64, wantPw string, wantIP bool) {
+		t.Helper()
+		for _, k := range []string{"bfmax", "bfmin", "cp", "ebf", "ip", "pw", "prp"} {
+			if _, ok := f[k]; !ok {
+				t.Fatalf("%s: missing key %q in docs/__gs/m (have %v)", label, k, f)
+			}
+		}
+		if f["ip"].GetBooleanValue() != wantIP || f["pw"].GetStringValue() != wantPw {
+			t.Fatalf("%s: ip=%v pw=%q, want ip=%v pw=%q", label, f["ip"].GetBooleanValue(), f["pw"].GetStringValue(), wantIP, wantPw)
+		}
+		prp := f["prp"].GetMapValue().GetFields()
+		if prp["0"].GetIntegerValue() != want0 || prp["1"].GetIntegerValue() != want1 || prp["Gr"].GetIntegerValue() != 1 {
+			t.Fatalf("%s: prp integers mismatch: 0=%d 1=%d Gr=%d", label, prp["0"].GetIntegerValue(), prp["1"].GetIntegerValue(), prp["Gr"].GetIntegerValue())
+		}
+		if cpBytes := prp["CustProp"].GetBytesValue(); len(cpBytes) != 3 || cpBytes[0] != 1 || cpBytes[2] != 3 {
+			t.Fatalf("%s: prp.CustProp corrupted: %v", label, cpBytes)
+		}
+	}
+
+	ev := <-w.events
+	checkRoomDoc("deliver after {cp,ebf,ip}", ev.fields.GetFields(), 100, 200, "", true)
+
+	got, err := g.GetDocument(ctx, &gspb.GetDocumentRequest{Name: "docs/__gs/m"})
+	if err != nil {
+		t.Fatalf("GetDocument docs/__gs/m: %v", err)
+	}
+	checkRoomDoc("GetDocument after {cp,ebf,ip}", got.GetFields().GetFields(), 100, 200, "", true)
+
+	// 2. Host edits Room Options: partial prp update + passcode + private flag.
+	if _, err := g.WriteDocuments(ctx, &gspb.WriteDocumentsRequest{
+		WriteOperations: []*gspb.WriteOperation{
+			gsUpdateOp("docs/__gs/m", &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+				"ip": gsBool(false),
+				"pw": gsStr("1234"),
+				"prp": gsMap(map[string]*commonpb.Value{
+					"1": gsInt(999),
+				}),
+			}}),
+		},
+	}); err != nil {
+		t.Fatalf("WriteDocuments room options edit: %v", err)
+	}
+
+	ev = <-w.events
+	checkRoomDoc("deliver after edit", ev.fields.GetFields(), 100, 999, "1234", false)
+	got, err = g.GetDocument(ctx, &gspb.GetDocumentRequest{Name: "docs/__gs/m"})
+	if err != nil {
+		t.Fatalf("GetDocument after edit: %v", err)
+	}
+	checkRoomDoc("GetDocument after edit", got.GetFields().GetFields(), 100, 999, "1234", false)
+
+	ck, err := g.GetDocument(ctx, &gspb.GetDocumentRequest{Name: "docs/__gs/ck"})
+	if err != nil || ck.GetFields().GetFields()["k"].GetStringValue() != "1234" {
+		t.Fatalf("docs/__gs/ck after pw edit: got %v err=%v, want k=1234", ck, err)
+	}
+	if mm.sessions["lobby1"].GetPassword() != "1234" || mm.sessions["lobby1"].GetIsPublic() {
+		t.Fatalf("GameSession not mirrored: pw=%q ip=%v", mm.sessions["lobby1"].GetPassword(), mm.sessions["lobby1"].GetIsPublic())
+	}
+
+	// 3. Second partial prp edit + clearing passcode preserves prior prp edit and clears pw.
+	if _, err := g.WriteDocuments(ctx, &gspb.WriteDocumentsRequest{
+		WriteOperations: []*gspb.WriteOperation{
+			gsUpdateOp("docs/__gs/m", &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+				"ip": gsBool(true),
+				"pw": gsStr(""),
+				"prp": gsMap(map[string]*commonpb.Value{
+					"0": gsInt(555),
+				}),
+			}}),
+		},
+	}); err != nil {
+		t.Fatalf("WriteDocuments second edit: %v", err)
+	}
+
+	ev = <-w.events
+	checkRoomDoc("deliver after second edit", ev.fields.GetFields(), 555, 999, "", true)
+	got, err = g.GetDocument(ctx, &gspb.GetDocumentRequest{Name: "docs/__gs/m"})
+	if err != nil {
+		t.Fatalf("GetDocument after second edit: %v", err)
+	}
+	checkRoomDoc("GetDocument after second edit", got.GetFields().GetFields(), 555, 999, "", true)
+	if mm.sessions["lobby1"].GetPassword() != "" || !mm.sessions["lobby1"].GetIsPublic() {
+		t.Fatalf("GameSession after clearing pw: pw=%q ip=%v", mm.sessions["lobby1"].GetPassword(), mm.sessions["lobby1"].GetIsPublic())
+	}
+
+	// 4. Matchmaking-side property update (e.g. SyncGameSession) surfaces in docs/__gs/m.
+	mm.mu.Lock()
+	mm.sessions["lobby1"].Properties = mergeFields(mm.sessions["lobby1"].Properties, &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+		"1": gsInt(777),
+	}})
+	mm.mu.Unlock()
+	got, err = g.GetDocument(ctx, &gspb.GetDocumentRequest{Name: "docs/__gs/m"})
+	if err != nil {
+		t.Fatalf("GetDocument after matchmaking update: %v", err)
+	}
+	checkRoomDoc("GetDocument after matchmaking update", got.GetFields().GetFields(), 555, 777, "", true)
+
+	// 5. Partial write to docs/__gs/f preserves server-synthesized address block fields.
+	if _, err := g.WriteDocuments(ctx, &gspb.WriteDocumentsRequest{
+		WriteOperations: []*gspb.WriteOperation{
+			gsUpdateOp("docs/__gs/f", &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+				"custom": gsStr("keep"),
+			}}),
+		},
+	}); err != nil {
+		t.Fatalf("WriteDocuments docs/__gs/f: %v", err)
+	}
+	fdoc, err := g.GetDocument(ctx, &gspb.GetDocumentRequest{Name: "docs/__gs/f"})
+	if err != nil {
+		t.Fatalf("GetDocument docs/__gs/f: %v", err)
+	}
+	ff := fdoc.GetFields().GetFields()
+	if ff["gsid"].GetStringValue() != "lobby1" || ff["addr"].GetStringValue() != "198.51.100.10" || ff["p"].GetIntegerValue() != 22280 || ff["custom"].GetStringValue() != "keep" {
+		t.Fatalf("docs/__gs/f lost synthesized fields: %v", ff)
+	}
+}

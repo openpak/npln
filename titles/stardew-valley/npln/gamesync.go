@@ -302,20 +302,20 @@ func stateUserFields(s *gsSession, uss string) *commonpb.MapValue {
 }
 
 func (g *gamesyncServer) mutableFields(s *gsSession) *commonpb.MapValue {
-	gsid, addr, port, maxp, pw, pub := "", envOr("NPLN_RELAY_HOST", "127.0.0.1"), envInt("NPLN_RELAY_PORT", 21010), int32(4), "", true
+	gsid, addr, port, maxp, pw, pub, canPart := "", envOr("NPLN_RELAY_HOST", "127.0.0.1"), envInt("NPLN_RELAY_PORT", 21010), int32(4), "", true, true
 	var prp *commonpb.MapValue
 	if s != nil {
 		gsid = s.gsid
 		g.mm.mu.Lock()
 		if room := g.mm.sessions[s.gsid]; room != nil {
-			addr, port, maxp, pw, pub, prp = room.GetHost(), room.GetPort(), room.GetMaxParticipantCount(), room.GetPassword(), room.GetIsPublic(), room.GetProperties()
+			addr, port, maxp, pw, pub, canPart, prp = room.GetHost(), room.GetPort(), room.GetMaxParticipantCount(), room.GetPassword(), room.GetIsPublic(), room.GetCanParticipate(), room.GetProperties()
 		}
 		g.mm.mu.Unlock()
 	}
 	return &commonpb.MapValue{Fields: map[string]*commonpb.Value{
 		"gsid": gsStr(gsid), "addr": gsStr(addr), "p": gsInt(int64(port)), "mcn": gsStr(configName(prp)), "maxu": gsInt(int64(maxp)),
 		"rs": gsMap(map[string]*commonpb.Value{
-			"cp": gsBool(true), "ip": gsBool(pub && pw == ""), "pw": gsStr(pw), "ebf": gsBool(false),
+			"cp": gsBool(canPart), "ip": gsBool(pub && pw == ""), "pw": gsStr(pw), "ebf": gsBool(false),
 			"bfmin": gsInt(1), "bfmax": gsInt(int64(maxp)), "prp": gsMap(prp.GetFields()),
 		}),
 	}}
@@ -342,8 +342,11 @@ func (g *gamesyncServer) fields(name, streamUss string) *commonpb.MapValue {
 	stored := g.store[gsid+"|"+name]
 	g.mu.Unlock()
 	if stored != nil {
-		if strings.Contains(name, "/__pus/") || strings.Contains(name, "/__us/") {
+		switch {
+		case strings.Contains(name, "/__pus/"), strings.Contains(name, "/__us/"), strings.HasSuffix(name, "/__gs/s"):
 			return g.withStation(gsid, uss, stored)
+		case strings.Contains(name, "/__gs/"):
+			return g.withRoomFields(lastSeg(name), s, stored)
 		}
 		return stored
 	}
@@ -408,15 +411,22 @@ func (g *gamesyncServer) withStationLocked(gsid, uss string, m *commonpb.MapValu
 // measured on Nintendo's own answers: f = the session address block, m = the room settings,
 // r = participant counters, n = lifetime, ck = the password key.
 func (g *gamesyncServer) roomFields(sub string, s *gsSession) *commonpb.MapValue {
-	gsid, addr, port, maxp, pw := "", envOr("NPLN_RELAY_HOST", "127.0.0.1"), envInt("NPLN_RELAY_PORT", 21010), int32(4), ""
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.roomFieldsLocked(sub, s)
+}
+
+// roomFieldsLocked: caller holds g.mu; lock order g.mu -> g.mm.mu.
+func (g *gamesyncServer) roomFieldsLocked(sub string, s *gsSession) *commonpb.MapValue {
+	gsid, addr, port, maxp, pw, pub, canPart := "", envOr("NPLN_RELAY_HOST", "127.0.0.1"), envInt("NPLN_RELAY_PORT", 21010), int32(4), "", true, true
 	var prp *commonpb.MapValue
 	count := 1
 	if s != nil {
 		gsid = s.gsid
-		count = len(g.participants(s.gsid))
+		count = len(g.participantsLocked(s.gsid))
 		g.mm.mu.Lock()
 		if room := g.mm.sessions[s.gsid]; room != nil {
-			addr, port, maxp, pw, prp = room.GetHost(), room.GetPort(), room.GetMaxParticipantCount(), room.GetPassword(), room.GetProperties()
+			addr, port, maxp, pw, pub, canPart, prp = room.GetHost(), room.GetPort(), room.GetMaxParticipantCount(), room.GetPassword(), room.GetIsPublic(), room.GetCanParticipate(), room.GetProperties()
 		}
 		g.mm.mu.Unlock()
 	}
@@ -429,8 +439,8 @@ func (g *gamesyncServer) roomFields(sub string, s *gsSession) *commonpb.MapValue
 			bfmax = 1
 		}
 		return &commonpb.MapValue{Fields: map[string]*commonpb.Value{
-			"bfmax": gsInt(int64(bfmax)), "bfmin": gsInt(1), "cp": gsBool(true), "ebf": gsBool(false),
-			"ip": gsBool(true), "pw": gsStr(pw), "prp": gsMap(prp.GetFields()),
+			"bfmax": gsInt(int64(bfmax)), "bfmin": gsInt(1), "cp": gsBool(canPart), "ebf": gsBool(false),
+			"ip": gsBool(pub), "pw": gsStr(pw), "prp": gsMap(prp.GetFields()),
 		}}
 	}
 	switch sub {
@@ -453,6 +463,30 @@ func (g *gamesyncServer) roomFields(sub string, s *gsSession) *commonpb.MapValue
 		return &commonpb.MapValue{Fields: map[string]*commonpb.Value{"k": gsStr(pw)}}
 	}
 	return nil
+}
+
+// withRoomFields overlays stored partial updates onto server-synthesized docs/__gs/{f,m,r,n,ck}
+// fields so partial client writes (such as Monster Hunter Rise writing {cp,ebf,ip} to docs/__gs/m)
+// never wipe out prp, pw, bfmax or bfmin.
+func (g *gamesyncServer) withRoomFields(sub string, s *gsSession, stored *commonpb.MapValue) *commonpb.MapValue {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.withRoomFieldsLocked(sub, s, stored)
+}
+
+// withRoomFieldsLocked: caller holds g.mu; lock order g.mu -> g.mm.mu.
+func (g *gamesyncServer) withRoomFieldsLocked(sub string, s *gsSession, stored *commonpb.MapValue) *commonpb.MapValue {
+	base := g.roomFieldsLocked(sub, s)
+	if base == nil {
+		return stored
+	}
+	out := mergeFields(base, stored)
+	if basePrp := base.GetFields()["prp"].GetMapValue(); basePrp != nil {
+		if storedPrp := stored.GetFields()["prp"].GetMapValue(); storedPrp != nil {
+			out.Fields["prp"] = gsMap(mergeFields(storedPrp, basePrp).GetFields())
+		}
+	}
+	return out
 }
 
 // stardewConfigName is the `mcn` every title on the set served before titles carried their
@@ -770,6 +804,18 @@ func mergeFields(dst, src *commonpb.MapValue) *commonpb.MapValue {
 	return out
 }
 
+// mergeDocFields behaves like mergeFields and additionally deep-merges nested `prp` maps so
+// consecutive partial room-property updates retain earlier keys without mutating dst.
+func mergeDocFields(dst, src *commonpb.MapValue) *commonpb.MapValue {
+	out := mergeFields(dst, src)
+	if oldPrp := dst.GetFields()["prp"].GetMapValue(); oldPrp != nil {
+		if newPrp := src.GetFields()["prp"].GetMapValue(); newPrp != nil {
+			out.Fields["prp"] = gsMap(mergeFields(oldPrp, newPrp).GetFields())
+		}
+	}
+	return out
+}
+
 func transformValue(ft *gspb.FieldTransform) *commonpb.Value {
 	switch x := ft.GetTransformType().(type) {
 	case *gspb.FieldTransform_SetServerValue:
@@ -916,10 +962,10 @@ func (g *gamesyncServer) apply(ctx context.Context, ops []*gspb.WriteOperation) 
 		k := gsid + "|" + opName(op)
 		switch {
 		case op.GetUpdateDocument() != nil:
-			g.store[k] = mergeFields(g.store[k], op.GetUpdateDocument().GetDocument().GetFields())
+			g.store[k] = mergeDocFields(g.store[k], op.GetUpdateDocument().GetDocument().GetFields())
 			results = append(results, &gspb.WriteResult{ResultType: &gspb.WriteResult_UpdateResult{UpdateResult: &gspb.UpdateResult{}}})
 		case op.GetMergeDocument() != nil:
-			g.store[k] = mergeFields(g.store[k], op.GetMergeDocument().GetDocument().GetFields())
+			g.store[k] = mergeDocFields(g.store[k], op.GetMergeDocument().GetDocument().GetFields())
 			results = append(results, &gspb.WriteResult{ResultType: &gspb.WriteResult_UpdateResult{UpdateResult: &gspb.UpdateResult{}}})
 		case op.GetTransformDocument() != nil:
 			fts := op.GetTransformDocument().GetFieldTransforms()
@@ -942,9 +988,17 @@ func (g *gamesyncServer) apply(ctx context.Context, ops []*gspb.WriteOperation) 
 			kind = "DELETED"
 		}
 		log.Printf("[GS] write farm=%s %s %s fields=%s", redact.Tag(gsid), kind, redact.Tag(opName(op)), fieldKeys(g.store[k]))
+		if isHost && op.GetDeleteDocument() == nil {
+			g.mirrorProps(gsid, g.store[k])
+		}
 		doc := g.store[k]
-		if n := opName(op); doc != nil && (strings.Contains(n, "/__pus/") || strings.Contains(n, "/__us/")) {
-			doc = g.withStationLocked(gsid, ussFromDocPath(n), doc) // never deliver placeholder ids (upcsid=0)
+		if n := opName(op); doc != nil {
+			switch {
+			case strings.Contains(n, "/__pus/"), strings.Contains(n, "/__us/"), strings.HasSuffix(n, "/__gs/s"):
+				doc = g.withStationLocked(gsid, ussFromDocPath(n), doc) // never deliver placeholder ids (upcsid=0)
+			case strings.Contains(n, "/__gs/"):
+				doc = g.withRoomFieldsLocked(lastSeg(n), caller, doc) // keep server-synthesized room settings (prp, pw, bfmax, bfmin)
+			}
 		}
 		g.deliver(gsid, opName(op), kind, doc)
 		if op.GetDeleteDocument() == nil {
@@ -953,21 +1007,18 @@ func (g *gamesyncServer) apply(ctx context.Context, ops []*gspb.WriteOperation) 
 		if os.Getenv("NPLN_GS_DIAG") != "" && redact.TraceBodies() {
 			log.Printf("[GS][DIAG] %s = %s", opName(op), prototext.MarshalOptions{Multiline: false}.Format(g.store[k]))
 		}
-		if isHost {
-			g.mirrorProps(gsid, g.store[k])
-		}
 	}
 	return results, gsid, nil
 }
 
 // mirrorProps republishes a written document's `prp` map (the Pia session properties — the
 // host's UpdateNetworkProperty job writes `prp._Pia_SystemData` with the lobby application data
-// appended, plus `ip` and `cp`) into the farm's GameSession, so QueryGameSessions hands searchers
-// the updated blob and visibility/participation flags. Nintendo's backend does the same (__gs/m).
-// Caller holds g.mu; lock order g.mu -> g.mm.mu as in roomFields.
+// appended, plus `ip`, `cp` and `pw`) into the farm's GameSession, so QueryGameSessions hands
+// searchers the updated blob and visibility/participation flags. Nintendo's backend does the same
+// (__gs/m). Caller holds g.mu; lock order g.mu -> g.mm.mu as in roomFieldsLocked.
 func (g *gamesyncServer) mirrorProps(gsid string, doc *commonpb.MapValue) {
-	prp, ip, cp := doc.GetFields()["prp"].GetMapValue(), doc.GetFields()["ip"], doc.GetFields()["cp"]
-	if gsid == "" || (prp == nil && ip == nil && cp == nil) {
+	prp, ip, cp, pw := doc.GetFields()["prp"].GetMapValue(), doc.GetFields()["ip"], doc.GetFields()["cp"], doc.GetFields()["pw"]
+	if gsid == "" || (prp == nil && ip == nil && cp == nil && pw == nil) {
 		return
 	}
 	g.mm.mu.Lock()
@@ -985,6 +1036,9 @@ func (g *gamesyncServer) mirrorProps(gsid string, doc *commonpb.MapValue) {
 	}
 	if b, ok := cp.GetValueType().(*commonpb.Value_BooleanValue); ok {
 		s.CanParticipate = b.BooleanValue
+	}
+	if sv, ok := pw.GetValueType().(*commonpb.Value_StringValue); ok {
+		s.Password = sv.StringValue
 	}
 }
 

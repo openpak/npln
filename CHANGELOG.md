@@ -11,6 +11,12 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.18.18 — 2026-12-18
+
+- **Preserve Gamesync `docs/__gs/*` room fields across partial client writes** (`titles/stardew-valley/npln/`, openpak/prds#610):
+  - Overlay stored partial updates onto server-synthesized `docs/__gs/{f,m,r,n,ck}` room documents in both `fields()` (reads/subscriptions) and `apply()`/`deliver()` (live pushes), preventing Monster Hunter Rise's post-create `{cp,ebf,ip}` write to `docs/__gs/m` from wiping `prp`, `pw`, `bfmax` and `bfmin` and crashing Room Options.
+  - Deep-merge nested `prp` maps across partial writes, run host `mirrorProps` (now also mirroring string `pw`) before live delivery, and read live `IsPublic` / `CanParticipate` flags in `roomFieldsLocked` and `mutableFields`.
+
 ## v0.18.17 — 2026-12-18
 
 - **Monster Hunter Rise lobby discovery and `CanParticipate` mirroring** (`titles/monster-hunter-rise/`, `titles/stardew-valley/npln/`, openpak/prds#595):
