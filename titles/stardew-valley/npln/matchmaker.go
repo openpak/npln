@@ -15,6 +15,7 @@ package npln
 import (
 	"context"
 	"log"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -56,11 +57,29 @@ func strAttr(ud *mmpb.UserDefinition, k string) string {
 	return ud.GetAttributes().GetFields()[k].GetStringValue()
 }
 
+func attrKey(ud *mmpb.UserDefinition, k string) string {
+	v := ud.GetAttributes().GetFields()[k]
+	if v == nil {
+		return ""
+	}
+	switch x := v.GetValueType().(type) {
+	case *commonpb.Value_StringValue:
+		return x.StringValue
+	case *commonpb.Value_IntegerValue:
+		return strconv.FormatInt(x.IntegerValue, 10)
+	case *commonpb.Value_BooleanValue:
+		return strconv.FormatBool(x.BooleanValue)
+	default:
+		return ""
+	}
+}
+
 // validateTicketUsers checks the ticket's user_definitions: a solo ticket must name only the
-// caller; a party ticket (2..4 users, e.g. Splatoon 3 drop-in / Anarchy Open / Salmon Run /
-// Splatfest / Challenge squads) must include the caller and every teammate must currently share
-// an active session with the caller.
-func (m *matchmaker) validateTicketUsers(uds []*mmpb.UserDefinition, uid string) error {
+// caller; a party ticket (2..4 users, e.g. Splatoon 3 X Battle Duo / Anarchy Open / Salmon Run /
+// Splatfest / Challenge squads) must include the caller and every teammate must either have
+// issued a valid user_delegation_token to the caller or currently share an active session with
+// the caller.
+func (m *matchmaker) validateTicketUsers(uds []*mmpb.UserDefinition, uid string, delegationTokens []string) error {
 	if len(uds) == 0 || len(uds) > 4 {
 		return status.Error(codes.InvalidArgument, "a ticket carries one to four user definitions")
 	}
@@ -91,10 +110,14 @@ func (m *matchmaker) validateTicketUsers(uds []*mmpb.UserDefinition, uid string)
 	if !hasCaller {
 		return status.Error(codes.PermissionDenied, "a ticket must include its caller")
 	}
+	delegated := delegatedUsers(delegationTokens, uid, mmpb.DelegationAction_ANY_PARTICIPATION)
 	g := m.rooms
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for _, other := range others {
+		if delegated[other] {
+			continue
+		}
 		shared := false
 		for gsid, mem := range g.members {
 			if g.sessions[gsid].GetState() == mmpb.GameSession_ACTIVE && hasUID(mem, uid) && hasUID(mem, other) {
@@ -103,7 +126,7 @@ func (m *matchmaker) validateTicketUsers(uds []*mmpb.UserDefinition, uid string)
 			}
 		}
 		if !shared {
-			return status.Error(codes.PermissionDenied, "party members must share an active room with the caller")
+			return status.Error(codes.PermissionDenied, "party members must delegate or share an active room with the caller")
 		}
 	}
 	return nil
@@ -116,7 +139,7 @@ func (m *matchmaker) CreateMatchmakingTicket(ctx context.Context, req *mmpb.Crea
 		return nil, err
 	}
 	in := req.GetMatchmakingTicket()
-	if err := m.validateTicketUsers(in.GetUserDefinitions(), lastSeg(user)); err != nil {
+	if err := m.validateTicketUsers(in.GetUserDefinitions(), lastSeg(user), req.GetUserDelegationTokens()); err != nil {
 		return nil, err
 	}
 	tn := tenantFromCtx(ctx)
@@ -192,10 +215,14 @@ func poolKey(t *mmpb.MatchmakingTicket) string {
 		strAttr(ud, "MatchingKey"),
 		lastSeg(strAttr(ud, "FriendGameSessionId")),
 	}
-	// Scope Splatoon 3 queues by mode/rule/shift/fest_region when the client supplies them so
-	// players queueing into different modes or Splatfest regions do not collide in one pool.
-	for _, k := range []string{"game_mode", "game_rule", "fest_region", "shift_id", "league_part_id"} {
-		if v := strAttr(ud, k); v != "" {
+	// Scope Splatoon 3 queues by its binary-verified ticket attributes (match_hash, x_rank_region,
+	// fest_id, tournament_id) as well as mode/rule/shift/fest_region when supplied, so players
+	// queueing into different rotations, X divisions/regions, shifts, or Splatfests do not collide.
+	for _, k := range []string{
+		"match_hash", "x_rank_region", "fest_id", "tournament_id",
+		"game_mode", "game_rule", "fest_region", "shift_id", "league_part_id",
+	} {
+		if v := attrKey(ud, k); v != "" {
 			parts = append(parts, k+"="+v)
 		}
 	}
@@ -347,10 +374,21 @@ func (m *matchmaker) TrackMatchmakingTicket(req *mmpb.TrackMatchmakingTicketRequ
 			}
 		}
 	}
+	callerID := lastSeg(user)
+	partyMembers := map[string]bool{callerID: true}
+	for _, ud := range tk.t.GetUserDefinitions() {
+		if u := lastSeg(ud.GetUser()); u != "" && u != "current" {
+			partyMembers[u] = true
+		}
+	}
+	for u := range delegatedUsers(req.GetUserDelegationTokens(), callerID, mmpb.DelegationAction_ANY_PARTICIPATION) {
+		partyMembers[u] = true
+	}
 	for _, us := range members {
 		ud := &mmpb.UserDefinition{User: us.GetUser(), Attributes: us.GetAttributes(), LatencyData: us.GetLatencyData(), Team: us.GetTeam()}
 		ms := &mmpb.MatchedUserSession{UserDefinition: ud, UserSession: us.GetName()}
-		if lastSeg(us.GetUser()) == lastSeg(user) && wantsToken(req.GetIncludeIdTokenUsers(), lastSeg(user)) {
+		usUID := lastSeg(us.GetUser())
+		if partyMembers[usUID] && wantsToken(req.GetIncludeIdTokenUsers(), usUID) {
 			ms = matched(ctx, ud, done.GameSession.GetName(), us.GetName())
 		}
 		done.MatchedUserSessions = append(done.MatchedUserSessions, ms)

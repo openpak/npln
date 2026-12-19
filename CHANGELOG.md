@@ -11,6 +11,15 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.21.0 — 2026-12-19
+
+- **Splatoon 3 v12.0.1 compatibility and party delegation** (`titles/splatoon-3/`, `titles/stardew-valley/npln/`, openpak/prds#623):
+  - Enable Splatoon 3 v12.0.0+ X Battle Duo by returning `"XMatchmakeV12": true` in `Schedule/SelectVsParams` (keeping `IsAbleToSendImageWithoutSns` unset so OpenVerse drawing sharing remains active).
+  - Implement `GameSessionService/IssueUserDelegationToken` (ES256-signed 10-minute delegation tokens) and `GameSessionService/IssueMatchmakingIdToken`, accept `user_delegation_tokens` in `Matchmaker/CreateMatchmakingTicket` and `TrackMatchmakingTicket`, and mint `matchmaking_id_token` for all authorized party members listed in `include_id_token_users`.
+  - Scope `Matchmaker` `poolKey` on Splatoon 3's binary-verified `UserDefinition.attributes` (`match_hash`, `x_rank_region`, `fest_id`, `tournament_id`, supporting integer and string values) alongside existing discriminators.
+  - Wire Splatoon 3 `gatedIdentity` and account erasure into the shared `appversion.go` version gate and session isolation so outdated v11.3.0 (`002a0000`) and v12.0.1 (`002c0000`) clients never mix in rooms or matchmaking pools.
+  - Initialize v12.0.0 X Battle Duo counters (`battle_count_{solo,pair}_x_*`, `total_count_{solo,pair}_{win,lose}_x_*`, `pair_decay_rate_history_x_*`) in `GameRecord/InitializeAttributes` and pass `deemed_result`, `fest_match_type`, `job_type`, and `job_type_string` through Referee verdicts.
+
 ## v0.20.0 — 2026-12-19
 
 - **Splatoon 3 OpenPak Rewards integration & GesoTown Gear Order API** (`titles/splatoon-3/`, openpak/prds#616):

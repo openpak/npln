@@ -4,12 +4,12 @@ NPLN game server for **Splatoon 3** (`0100C2500FC20000`) on Nintendo Switch. NPL
 transport family as [`stardew-valley`](../stardew-valley), a much larger service surface, and far
 less of it observed.
 
-It starts, terminates TLS on the Splatoon 3 NPLN tenant port, and implements all 77 RPCs invoked by
-Splatoon 3 v11.3.0 across `nn.npln.auth.v1.Auth`, `nn.npln.auth.v1.UserService`,
+It starts, terminates TLS on the Splatoon 3 NPLN tenant port, and implements all 83 RPCs invoked by
+Splatoon 3 v12.0.1 across `nn.npln.auth.v1.Auth`, `nn.npln.auth.v1.UserService`,
 `nn.npln.friends.v1.Friends`, `nn.npln.friends.v1.PresenceService` (with immediate friend-state push),
-`nn.npln.toyohr.v1.Schedule` (Normal VS, Co-op Big Run & Eggstra Work, Challenges `LeagueSchedule`, Seasons),
+`nn.npln.toyohr.v1.Schedule` (Normal VS, `SelectVsParams` with `XMatchmakeV12: true`, Co-op Big Run & Eggstra Work, Challenges `LeagueSchedule`, Seasons),
 `nn.npln.toyohr.v1.FestService` (including `SelectFestBreakingNews`),
-`nn.npln.toyohr.v1.GameRecord` (Anarchy/X-Power/Co-op `InitializeAttributes`, `CreateBankaraChallenge`,
+`nn.npln.toyohr.v1.GameRecord` (Anarchy/X-Power/Co-op `InitializeAttributes` including v12 X Battle solo/pair counters, `CreateBankaraChallenge`,
 `CreateFestPowerMeasurement`, `PrepareBankaraPowerMeasurement`, `PrepareLeaguePowerMeasurement`,
 `PrepareWeaponPowerMeasurement`, `ResetUdemae`, `PrepareTag`/`InitializeTag`/`GetTag`/`SelectTags`),
 `nn.npln.toyohr.v1.Replay` (`RegisterDocument`, `ResolveReplayCode`, `FulfillReservations`),
@@ -18,9 +18,10 @@ deduplicated `IkasuDocument` "Fresh!" votes), `nn.npln.toyohr.v1.CloudSave`, `Us
 `LobbyMessaging`, `nn.npln.ugcstore.v1.Ugcstore` (`RunQuery`, `IssueAttachmentUri`, `BulkIssueAttachmentUri`,
 short aliases, `ReadMask`) & `Screening`, `nn.npln.leaderboard.v1.LeaderboardService`, and
 `nn.npln.globalcounter.v1.GlobalCounterService`. Matchmaking (8-player VS/Anarchy/X/Fest/Challenge,
-4-player Co-op, 10-player Private, 2-player Tableturf, multi-user party tickets), game sessions,
-gamesync, and `Referee` verdict dispatch (standard 4v4, Tricolor 2/4/2, and Co-op team1) are handled
-by the shared NPLN layer.
+4-player Co-op, 10-player Private, 2-player Tableturf, `IssueUserDelegationToken` &
+`IssueMatchmakingIdToken`, multi-user party tickets including X Battle Duo, `match_hash`/`x_rank_region`/`fest_id`/`tournament_id`
+pool separation, and title-version isolation), game sessions, gamesync, and `Referee` verdict dispatch
+(standard 4v4, Tricolor 2/4/2, and Co-op team1) are handled by the shared NPLN layer.
 
 What the title actually requires is now documented rather than guessed:
 [`docs/design.md`](docs/design.md) is the plan, [`docs/provenance.md`](docs/provenance.md) is the

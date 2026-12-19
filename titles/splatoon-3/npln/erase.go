@@ -12,6 +12,7 @@ import (
 
 	host "github.com/openpak/npln"
 	"github.com/openpak/npln/internal/blob"
+	stardew "github.com/openpak/npln/titles/stardew-valley/npln"
 )
 
 var ugcStores struct {
@@ -70,6 +71,7 @@ func eraseUsers(_ context.Context, uids []string) (int, error) {
 
 	userDir.Lock()
 	for u := range set {
+		stardew.ForgetAppVersion(u)
 		if rec, ok := userDir.byUID[u]; ok {
 			delete(userDir.byUID, u)
 			delete(userDir.byPID, rec.PID)

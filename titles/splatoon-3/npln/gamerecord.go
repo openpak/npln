@@ -116,6 +116,13 @@ func addXPowerDefaults(fields map[string]*commonpb.Value, suffix string) {
 	fields["x_mmr_rate_"+suffix] = dv(2000)
 	fields["x_mmr_rd_"+suffix] = dv(350)
 	fields["x_mmr_vol_"+suffix] = dv(0.06)
+	fields["battle_count_solo_x_"+suffix] = iv(0)
+	fields["battle_count_pair_x_"+suffix] = iv(0)
+	fields["total_count_solo_win_x_"+suffix] = iv(0)
+	fields["total_count_solo_lose_x_"+suffix] = iv(0)
+	fields["total_count_pair_win_x_"+suffix] = iv(0)
+	fields["total_count_pair_lose_x_"+suffix] = iv(0)
+	fields["pair_decay_rate_history_x_"+suffix] = arrVal()
 }
 
 func (g *gameRecord) InitializeAttributes(ctx context.Context, req *toyohrpb.InitializeAttributesRequest) (*toyohrpb.InitializeAttributesResponse, error) {

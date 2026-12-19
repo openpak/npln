@@ -82,7 +82,11 @@ func titleOutdated(ai, av string) (bool, string) {
 		return false, ""
 	}
 	q := url.Values{"title": {ai}, "version": {av}}
-	req, err := http.NewRequest(http.MethodGet, adapterURL+"/internal/title-version?"+q.Encode(), nil)
+	base := adapterURL
+	if base == "http://127.0.0.1:20070" {
+		base = envOr("NX_INTERNAL_URL", base)
+	}
+	req, err := http.NewRequest(http.MethodGet, base+"/internal/title-version?"+q.Encode(), nil)
 	if err != nil {
 		return false, ""
 	}
@@ -115,6 +119,22 @@ func rememberAppVersion(uid, av string) {
 	}
 	appVersionByUID.Store(uid, strings.ToLower(av))
 }
+
+// CheckAndRememberAppVersion enforces nx-baas's latest-version gate for titles that authenticate
+// outside this package (such as Splatoon 3) and records the user's title version so shared
+// GameSessionService/Matchmaker pools never mix incompatible game versions.
+func CheckAndRememberAppVersion(nsaIDToken, uid string, pid uint64) error {
+	ai, av := appClaims(nsaIDToken)
+	if old, latest := titleOutdated(ai, av); old {
+		log.Printf("[Auth] pid=%s title %s version %s is older than %s -> FAILED_PRECONDITION", redact.Tag(pid), ai, av, latest)
+		return errOutdated()
+	}
+	rememberAppVersion(uid, av)
+	return nil
+}
+
+// ForgetAppVersion drops any cached title version for uid (account erasure).
+func ForgetAppVersion(uid string) { appVersionByUID.Delete(uid) }
 
 func appVersionOf(uid string) string {
 	if v, ok := appVersionByUID.Load(uid); ok {

@@ -54,4 +54,10 @@ func TestScheduleNamesParse(t *testing.T) {
 		check(regexp.MustCompile(`^tenants/`+seg+`/seasonSchedules/`+seg+`$`), x.GetName())
 	}
 	check(under("vsParams"), params.GetParams().GetName())
+	if !params.GetParams().GetAttributes().GetFields()["XMatchmakeV12"].GetBooleanValue() {
+		t.Fatalf("SelectVsParams missing XMatchmakeV12=true")
+	}
+	if _, has := params.GetParams().GetAttributes().GetFields()["IsAbleToSendImageWithoutSns"]; has {
+		t.Fatalf("SelectVsParams should not set IsAbleToSendImageWithoutSns (breaks OpenVerse share flow)")
+	}
 }

@@ -112,14 +112,20 @@ listeners private and omit upload paths from logs.
 
 ## Splatoon 3 matchmaking, referee, and attachments
 
-The shared Matchmaker honors Splatoon 3's matchmaking config capacities (`8` for
-Regular, Anarchy, X Battle, Splatfest, and Challenge configs; `4` for Salmon Run
-Co-op configs; `10` for Private Battle; `2`/`4`/`8` for `join_room_*`; `2` for
-Tableturf `minigame_config`), separates pools by queue discriminators (`game_mode`,
-`game_rule`, `fest_region`, `shift_id`, `league_part_id`), and places multi-user
-party tickets (up to four players sharing an active room) atomically into pools
-with sufficient open seats. The Referee assigns Co-op rooms to `team1` and
-Tricolor Turf War rooms as 2/4/2 across `team1`/`team2`/`team3`.
+The shared Matchmaker and GameSessionService honor Splatoon 3's matchmaking config
+capacities (`8` for Regular, Anarchy — including `bankara_match_challenge_oneshot_config` —
+X Battle, Splatfest, and Challenge configs; `4` for Salmon Run Co-op configs; `10` for
+Private Battle; `2`/`4`/`8` for `join_room_*`; `2` for Tableturf `minigame_config`),
+separate pools by binary-verified queue discriminators (`match_hash`, `x_rank_region`,
+`fest_id`, `tournament_id`, plus `game_mode`, `game_rule`, `fest_region`, `shift_id`,
+`league_part_id`), support `IssueUserDelegationToken` and `IssueMatchmakingIdToken`
+with signed 10-minute delegation tokens, and place multi-user party tickets (1–4 players
+authorized by delegation token or shared room) atomically into pools while minting
+`matchmaking_id_token` for every authorized party member requested in
+`include_id_token_users`. Splatoon 3 enforces `nx-baas`'s `/internal/title-version`
+gate at login and records each user's title version so rooms and pools never mix
+incompatible updates (e.g. v11.3.0 vs v12.0.1). The Referee assigns Co-op rooms to
+`team1` and Tricolor Turf War rooms as 2/4/2 across `team1`/`team2`/`team3`.
 
 Splatoon 3 serves `Ugcstore/IssueAttachmentUri` and `BulkIssueAttachmentUri`
 with five-minute capability URLs (`/_openpak/s3/dl/<64 hex>`) relayed over

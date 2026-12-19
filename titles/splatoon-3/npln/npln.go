@@ -238,6 +238,9 @@ func gatedIdentity(ext *authpb.ExternalIdToken, tenant string) (uint64, string, 
 		return 0, "", status.Error(codes.PermissionDenied, "OpenPak account not recognised — link your OpenPak account to play online")
 	}
 	stardew.RememberPlayer(acc.BaasUserID, acc.Country) // the shared session service routes by it
+	if err := stardew.CheckAndRememberAppVersion(ext.GetNsaIdToken(), acc.UserID(), acc.PID); err != nil {
+		return 0, "", err
+	}
 	rememberUserIdentity(acc.PID, acc.UserID(), acc.BaasUserID)
 	for _, f := range acc.Friends {
 		rememberUserIdentity(f.PID, f.UserID(), f.BaasUserID)

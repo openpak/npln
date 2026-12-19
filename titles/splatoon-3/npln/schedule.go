@@ -416,6 +416,10 @@ func (s *scheduleServer) SelectVsParams(_ context.Context, req *toyohrpb.SelectV
 			Name:        targetName(req.GetTarget()) + "/vsParams/current",
 			Timestamp_1: ts(cur),
 			Timestamp_2: ts(cur),
+			Attributes: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+				// Enables Splatoon 3 v12.0.0+ X Battle Duo (pair/friend room) matchmaking.
+				"XMatchmakeV12": bv(true),
+			}},
 			ParamsSetId: SetID(rot),
 		},
 	}

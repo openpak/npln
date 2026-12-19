@@ -18,20 +18,21 @@ func TestSplatoon3MatchmakingCapacitiesAndParties(t *testing.T) {
 
 	// Verify exact capacities across all Splatoon 3 matchmaking configs.
 	wantCap := map[string]int32{
-		"regular_match_config":               8,
-		"bankara_match_challenge_ar_config":  8,
-		"bankara_match_open_oneshot_config":  8,
-		"x_match_upper_oneshot_config":       8,
-		"fest_match_tricolor_oneshot_config": 8,
-		"league_match_pair_oneshot_config":   8,
-		"coop_regular_config":                4,
-		"coop_bigrun_config":                 4,
-		"coop_team_contest_config":           4,
-		"private_match_config":               10,
-		"join_room_2_no_referee_config":      2,
-		"join_room_4_no_referee_config":      4,
-		"join_room_8_no_referee_config":      8,
-		"minigame_config":                    2,
+		"regular_match_config":                   8,
+		"bankara_match_challenge_oneshot_config": 8,
+		"bankara_match_open_oneshot_config":      8,
+		"x_match_lower_oneshot_config":           8,
+		"x_match_upper_oneshot_config":           8,
+		"fest_match_tricolor_oneshot_config":     8,
+		"league_match_pair_oneshot_config":       8,
+		"coop_regular_config":                    4,
+		"coop_bigrun_config":                     4,
+		"coop_team_contest_config":               4,
+		"private_match_config":                   10,
+		"join_room_2_no_referee_config":          2,
+		"join_room_4_no_referee_config":          4,
+		"join_room_8_no_referee_config":          8,
+		"minigame_config":                        2,
 	}
 	for cfg, want := range wantCap {
 		if got := capacityFromConfig(cfg); got != want {
@@ -111,6 +112,163 @@ func TestSplatoon3MatchmakingCapacitiesAndParties(t *testing.T) {
 	if final.GetState() != mmpb.MatchmakingTicket_SUCCEEDED || len(final.GetMatchedUserSessions()) != 2 {
 		t.Fatalf("party final ticket: state=%v matched=%d", final.GetState(), len(final.GetMatchedUserSessions()))
 	}
+	for _, ms := range final.GetMatchedUserSessions() {
+		if ms.GetMatchmakingIdToken() == "" {
+			t.Fatalf("party member %s missing matchmaking_id_token", ms.GetUserDefinition().GetUser())
+		}
+	}
+}
+
+func TestSplatoon3V12DelegationPoolKeysAndMatchmakingIdToken(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	placeDelay = 0
+	g := newSessionServer()
+	m := newMatchmaker(g)
+
+	// Cannot issue a delegation token for another user or with empty mandatary.
+	if _, err := g.IssueUserDelegationToken(bearerCtx(101, "u-mate"), &mmpb.IssueUserDelegationTokenRequest{
+		DelegatorUser: "tenants/current/users/u-host",
+		MandataryUser: "tenants/current/users/u-mate",
+	}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("delegating another user err=%v, want PermissionDenied", err)
+	}
+	if _, err := g.IssueUserDelegationToken(bearerCtx(101, "u-mate"), &mmpb.IssueUserDelegationTokenRequest{}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("missing mandatary err=%v, want InvalidArgument", err)
+	}
+
+	// u-mate delegates matchmaking to u-host (X Battle Duo flow).
+	delResp, err := g.IssueUserDelegationToken(bearerCtx(101, "u-mate"), &mmpb.IssueUserDelegationTokenRequest{
+		DelegatorUser:     "tenants/current/users/current",
+		MandataryUser:     "tenants/current/users/u-host",
+		DelegationActions: []mmpb.DelegationAction{mmpb.DelegationAction_ANY_PARTICIPATION},
+	})
+	if err != nil {
+		t.Fatalf("IssueUserDelegationToken: %v", err)
+	}
+	delTok := delResp.GetUserDelegationDetail().GetUserDelegationToken()
+	if delTok == "" || delResp.GetUserDelegationDetail().GetTtl().AsDuration() <= 0 {
+		t.Fatalf("invalid delegation detail: %+v", delResp.GetUserDelegationDetail())
+	}
+
+	// Stranger solo player joins the same X Battle Pacific pool first.
+	xAttrs := func(hash, region int64) *commonpb.MapValue {
+		return &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"match_hash":    gsInt(hash),
+			"x_rank_region": gsInt(region),
+		}}
+	}
+	soloTk, err := m.CreateMatchmakingTicket(bearerCtx(102, "u-solo"), &mmpb.CreateMatchmakingTicketRequest{
+		MatchmakingTicket: &mmpb.MatchmakingTicket{
+			MatchmakingConfig: "tenants/current/matchmakingConfigs/x_match_lower_oneshot_config",
+			UserDefinitions:   []*mmpb.UserDefinition{{User: "tenants/current/users/u-solo", Attributes: xAttrs(1111, 1)}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("solo CreateMatchmakingTicket: %v", err)
+	}
+	stSolo := newFakeStream[mmpb.MatchmakingTicket](bearerCtx(102, "u-solo"))
+	if err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{
+		Name:                soloTk.GetName(),
+		IncludeIdTokenUsers: []string{"tenants/current/users/u-solo"},
+	}, stSolo); err != nil {
+		t.Fatalf("solo TrackMatchmakingTicket: %v", err)
+	}
+	soloFinal := stSolo.got()[len(stSolo.got())-1]
+
+	// u-host submits 2-player X Battle Duo ticket authorized by u-mate's delegation token.
+	duoTk, err := m.CreateMatchmakingTicket(bearerCtx(100, "u-host"), &mmpb.CreateMatchmakingTicketRequest{
+		UserDelegationTokens: []string{delTok},
+		MatchmakingTicket: &mmpb.MatchmakingTicket{
+			MatchmakingConfig: "tenants/current/matchmakingConfigs/x_match_lower_oneshot_config",
+			UserDefinitions: []*mmpb.UserDefinition{
+				{User: "tenants/current/users/u-host", Attributes: xAttrs(1111, 1)},
+				{User: "tenants/current/users/u-mate", Attributes: xAttrs(1111, 1)},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("duo CreateMatchmakingTicket: %v", err)
+	}
+	stDuo := newFakeStream[mmpb.MatchmakingTicket](bearerCtx(100, "u-host"))
+	if err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{
+		Name:                 duoTk.GetName(),
+		IncludeIdTokenUsers:  []string{"tenants/current/users/u-host", "tenants/current/users/u-mate", "tenants/current/users/u-solo"},
+		UserDelegationTokens: []string{delTok},
+	}, stDuo); err != nil {
+		t.Fatalf("duo TrackMatchmakingTicket: %v", err)
+	}
+	duoFinal := stDuo.got()[len(stDuo.got())-1]
+	if duoFinal.GetGameSession().GetName() != soloFinal.GetGameSession().GetName() {
+		t.Fatalf("duo did not join matching X Battle Pacific pool")
+	}
+	tokByUID := map[string]string{}
+	for _, ms := range duoFinal.GetMatchedUserSessions() {
+		tokByUID[lastSeg(ms.GetUserDefinition().GetUser())] = ms.GetMatchmakingIdToken()
+	}
+	if tokByUID["u-host"] == "" || tokByUID["u-mate"] == "" {
+		t.Fatalf("expected tokens for both duo members, got %+v", tokByUID)
+	}
+	if tokByUID["u-solo"] != "" {
+		t.Fatalf("leaked matchmaking_id_token for unrelated pool member u-solo")
+	}
+
+	// IssueMatchmakingIdToken: self works, delegated teammate works, unauthorized stranger fails.
+	selfID, err := g.IssueMatchmakingIdToken(bearerCtx(101, "u-mate"), &mmpb.IssueMatchmakingIdTokenRequest{
+		GameSession: duoFinal.GetGameSession().GetName(),
+		Users:       []string{"tenants/current/users/current"},
+	})
+	if err != nil || len(selfID.GetMatchedUserSessions()) != 1 || selfID.GetMatchedUserSessions()[0].GetMatchmakingIdToken() == "" {
+		t.Fatalf("self IssueMatchmakingIdToken failed: resp=%+v err=%v", selfID, err)
+	}
+	delID, err := g.IssueMatchmakingIdToken(bearerCtx(100, "u-host"), &mmpb.IssueMatchmakingIdTokenRequest{
+		GameSession:          duoFinal.GetGameSession().GetName(),
+		Users:                []string{"tenants/current/users/u-host", "tenants/current/users/u-mate"},
+		UserDelegationTokens: []string{delTok},
+	})
+	if err != nil || len(delID.GetMatchedUserSessions()) != 2 {
+		t.Fatalf("delegated IssueMatchmakingIdToken failed: resp=%+v err=%v", delID, err)
+	}
+	if _, err := g.IssueMatchmakingIdToken(bearerCtx(100, "u-host"), &mmpb.IssueMatchmakingIdTokenRequest{
+		GameSession: duoFinal.GetGameSession().GetName(),
+		Users:       []string{"tenants/current/users/u-solo"},
+	}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("unauthorized IssueMatchmakingIdToken err=%v, want PermissionDenied", err)
+	}
+
+	// Different x_rank_region (Atlantic=2 vs Pacific=1) or different match_hash must separate pools.
+	atlTk, err := m.CreateMatchmakingTicket(bearerCtx(103, "u-atl"), &mmpb.CreateMatchmakingTicketRequest{
+		MatchmakingTicket: &mmpb.MatchmakingTicket{
+			MatchmakingConfig: "tenants/current/matchmakingConfigs/x_match_lower_oneshot_config",
+			UserDefinitions:   []*mmpb.UserDefinition{{User: "tenants/current/users/u-atl", Attributes: xAttrs(1111, 2)}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("atlantic CreateMatchmakingTicket: %v", err)
+	}
+	stAtl := newFakeStream[mmpb.MatchmakingTicket](bearerCtx(103, "u-atl"))
+	if err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: atlTk.GetName()}, stAtl); err != nil {
+		t.Fatalf("atlantic TrackMatchmakingTicket: %v", err)
+	}
+	if stAtl.got()[len(stAtl.got())-1].GetGameSession().GetName() == soloFinal.GetGameSession().GetName() {
+		t.Fatal("Atlantic and Pacific X Battle queues collided in one pool")
+	}
+
+	otherHashTk, err := m.CreateMatchmakingTicket(bearerCtx(104, "u-h2"), &mmpb.CreateMatchmakingTicketRequest{
+		MatchmakingTicket: &mmpb.MatchmakingTicket{
+			MatchmakingConfig: "tenants/current/matchmakingConfigs/x_match_lower_oneshot_config",
+			UserDefinitions:   []*mmpb.UserDefinition{{User: "tenants/current/users/u-h2", Attributes: xAttrs(2222, 1)}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("otherHash CreateMatchmakingTicket: %v", err)
+	}
+	stH2 := newFakeStream[mmpb.MatchmakingTicket](bearerCtx(104, "u-h2"))
+	if err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: otherHashTk.GetName()}, stH2); err != nil {
+		t.Fatalf("otherHash TrackMatchmakingTicket: %v", err)
+	}
+	if stH2.got()[len(stH2.got())-1].GetGameSession().GetName() == soloFinal.GetGameSession().GetName() {
+		t.Fatal("different match_hash values collided in one pool")
+	}
 }
 
 func TestRefereeTricolorAndCoopTeams(t *testing.T) {
@@ -150,5 +308,21 @@ func TestRefereeTricolorAndCoopTeams(t *testing.T) {
 	}
 	if n2, n3 := len(cteams["team2"].GetArrayValue().GetValues()), len(cteams["team3"].GetArrayValue().GetValues()); n2 != 0 || n3 != 0 {
 		t.Fatalf("coop team2/team3 = %d/%d, want 0/0", n2, n3)
+	}
+
+	// v12.0.1 verdict fields read from @@RefereeResult pass through unchanged.
+	g2.mu.Lock()
+	g2.publishVerdict("coop", "p/docs/@@RefereeRequest/3_coop", &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+		"fest_match_type": gsStr("Regular"),
+		"deemed_result":   gsInt(1),
+		"job_type":        gsStr("Regular"),
+		"job_type_string": gsStr("Regular"),
+	}})
+	g2.mu.Unlock()
+	v3 := g2.store["coop|p/docs/@@RefereeResult/3_coop"].GetFields()
+	for _, k := range []string{"fest_match_type", "deemed_result", "job_type", "job_type_string"} {
+		if v3[k] == nil {
+			t.Fatalf("expected referee verdict field %q to pass through", k)
+		}
 	}
 }
