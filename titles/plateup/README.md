@@ -5,10 +5,28 @@ the shared `nplnd` binary. Tenant TLS **21128**, HTTP `/health` **21129**,
 direct session/Gamesync TCP **24560**. Runs under captured
 tenant **`t-a8f1d737-lp1`**.
 
-The installed Switch update 1.5.2 (content version 1572864) uses **NPLN
-matchmaking/Gamesync plus QUIC peer connections**, and NPLN leaderboards.
-Photon is another platform's transport in this build, not a service the
-Switch must reach after NPLN. See [online flow](docs/online-flow.md).
+Switch updates **1.5.2** (content version `1572864`) and **1.6.0-A44A**
+(content version `1703936`, NintendoSDK `16.2.9`) use **NPLN matchmaking /
+Gamesync plus QUIC peer connections** for online co-op, and **NPLN
+`LeaderboardService`** (`UpdateHolder`, `RegisterScore`, `BrowseLeaderboard`)
+for weekly speedrun leaderboards. Photon is another platform's transport in
+these builds and is disabled on Switch (platform type 6). See
+[online flow](docs/online-flow.md).
+
+## Supported services
+
+- `nn.npln.auth.v1.Auth` — prearranged user token issuance/refresh via `nx-baas`, with latest-version gating (`appversion.go`).
+- `nn.npln.friends.v1.Friends` & `PresenceService` — friends list and online presence.
+- `nn.npln.matchmaking.v1.GameSessionService` — latency probes, `CreateGameSessionCreationTicket` / `TrackGameSessionCreationTicket`, `QueryGameSessions`, `JoinGameSession`, and `AllocateIceServerSet` (STUN/TURN for QUIC P2P).
+- `nn.npln.gamesync.v1.Gamesync` — direct session endpoint on TCP `24560` (`docs/__gs/{f,m,r,n,ck}`, `WriteDocuments`, `GetDocument`, `KeepUserSession`).
+- `nn.npln.leaderboard.v1.LeaderboardService` — weekly speedrun leaderboards (`UpdateHolder`, `RegisterScore`, `BrowseLeaderboard` for `users`, `around`, and `range` conditions). Scores are stored in milliseconds and ranked ascending (fastest time is rank 1), persisted to Postgres `npln.blobs` (`kind = "plateup_leaderboards"`, `key = "all"`) or `$NPLN_STATE_DIR/plateup_leaderboards.json`.
+- **OpenPak Rewards**:
+  - `game_sessions.plateup` — emitted after 3+ minutes in an online session with 2+ players.
+  - `leaderboard_new_best.plateup` — emitted when a player posts a first weekly speedrun time or beats their previous personal best on a leaderboard chart.
+- **Health listener HTTP API** (`:21129`, container network only):
+  - `GET /health`
+  - `GET /api/v1/leaderboards.json` (zero-PII public leaderboard summary, optional `?limit=N`, max 300)
+  - `DELETE /internal/accounts/{account_id}/data` (account erasure removes both holder data and all leaderboard scores)
 
 ## Run
 
@@ -20,7 +38,8 @@ export NPLN_TENANT=tenants/t-a8f1d737-lp1 # optional override of captured defaul
 export CERT_FILE=/path/to/plateup.pem KEY_FILE=/path/to/plateup.key
 export NPLN_JWT_KEY=/path/to/state/plateup_jwt_es256.key
 export NX_INTERNAL_URL=http://openpak-nx-baas:20070
-# Supply NX_INTERNAL_KEY and NPLN_TURN_SECRET in a private environment.
+# Supply NX_INTERNAL_KEY, NPLN_TURN_SECRET, NPLN_DATABASE_URL, and
+# REWARDS_EVENTS_URL / REWARDS_EVENTS_KEY in a private environment.
 export NPLN_STUN_HOST="$PUBLIC_HOST" NPLN_TURN_HOST="$PUBLIC_HOST"
 export NPLN_RELAY_HOST="$PUBLIC_HOST" NPLN_RELAY_PORT=24560
 go run ./cmd/nplnd
@@ -30,26 +49,3 @@ go run ./cmd/nplnd
 file/volume for this title. The TURN secret must match the existing coturn
 service. `NPLN_LISTEN`, `HEALTH_LISTEN` and `NPLN_SESSION_LISTEN` override
 the default listener addresses.
-
-## First client run
-
-1. Retry Online Play/Host after deployment. The initial Switch attempt at
-   17:30:06 UTC reached nx-baas through its catch-all route and got 404 for
-   NPLN Auth. The exact tenant now routes to the title's NPLN host.
-2. Verify TLS and authentication through
-   `t-a8f1d737-lp1.lp1.t.npln.srv.nintendo.net`. The direct Gamesync endpoint
-   is published on TCP 24560, with the existing account and STUN/TURN services.
-3. Record the Auth and GameSession/Gamesync calls, matchmaking config,
-   session properties and ICE/QUIC behavior. The native constructor uses
-   `DefaultMatchmakingConfig`; do not infer the complete wire request from
-   that constant alone. Keep raw traces and credentials outside Git.
-4. Verify host, invitation/join code, joining from a second device, gameplay,
-   leave and rejoin. A successful creation ticket is only the lobby gate.
-5. Implement LeaderboardService from its observed requests separately.
-   The initial service set does not register that service. Establish whether
-   a leaderboard failure prevents co-op before making it an online gate.
-
-The SDK's maintenance strings do not establish a runtime maintenance call.
-No Photon AppId mapping or Photon server change is required for the measured
-Switch selection. Other platforms and older Switch updates need their own
-verification.

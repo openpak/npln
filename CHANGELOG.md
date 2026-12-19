@@ -11,6 +11,12 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## Unreleased
+
+- **PlateUp! v1.6.0-A44A audit & weekly speedrun leaderboards** (`titles/plateup/`):
+  - Audited Switch update `1.6.0-A44A` (`01003F901A83E800`, content version `1703936`, NintendoSDK `16.2.9`): confirmed unchanged NPLN transport (`t-a8f1d737-lp1`) and recovered the exact `nn.npln.leaderboard.v1.LeaderboardService` wire schema (`UpdateHolder`, `RegisterScore`, `BrowseLeaderboard`).
+  - Implemented ascending speedrun leaderboards in `titles/plateup` (`lbpb` wire proto, `leaderboard.go`) with Postgres `npln.blobs` persistence (and atomic file fallback), account erasure, read-only `GET /api/v1/leaderboards.json`, and `leaderboard_new_best.plateup` OpenPak Rewards reporting on new personal bests.
+
 ## v0.21.0 — 2026-12-19
 
 - **Splatoon 3 v12.0.1 compatibility and party delegation** (`titles/splatoon-3/`, `titles/stardew-valley/npln/`, openpak/prds#623):

@@ -160,6 +160,61 @@ host/join window. This confirms Switch online entry/hosting and Harbor joining.
 
 The project-wide result is recorded in the workspace `ledger.md`. Sustained
 restaurant gameplay, reverse hosting, leave/rejoin and reconnect have not been
-separately verified. LeaderboardService remains unimplemented.
-LeaderboardService is an established separate feature missing from the
-initial profile. Maintenance is still a linked-SDK lead, not a measured call.
+separately verified.
+
+## Update v1.6.0-A44A audit & LeaderboardService wire recovery — 2026-12-19
+
+Static analysis of Switch update **1.6.0-A44A** (`01003F901A83E800`, content
+version **1703936** / `0x001a0000`, NintendoSDK `16.2.9`, IL2CPP metadata v27,
+compressed Patch NCA `AesCtrEx` + `BKTR` LZ4) confirms full transport parity
+with 1.5.2 and recovers the complete `nn.npln.leaderboard.v1` wire protocol:
+
+### Transport & platform selection parity (v1.6.0-A44A)
+
+| Evidence | Address (`main.bin`, base 0) | Finding |
+| --- | --- | --- |
+| `PlatformSettings::.cctor` | `0x062f7540` | Switch flag set, overrides cleared |
+| `PlatformSettings::get_BuildType` | `0x062f5de0` | Returns `6` (Switch) |
+| `PlatformSettings::get_UseNPLNNetworking` | `0x062f6400` | Enabled for type `6` |
+| `PlatformSettings::get_UsePhotonNetworking` | `0x062f6240` | Excluded for type `6` |
+| `NPLNNetworkService::<CreateNewLobby>` | `0x07fe1f20` | `CreateGameSessionAsync` (`DefaultMatchmakingConfig`), `NPLNLobby::EstablishQUIC` (`0x07fdc5e0`) |
+| `NPLNNetworkService::<JoinLobby>` | `0x07fe2a70` | `JoinGameSessionAsync`, reads `GameSessionMutableData` (`docs/__gs/m`), `EstablishQUIC` |
+| `NPLNNetworkService::WatchForFailureReasons` | `0x07fe0170` | Subscribes to `GameSessionNoticeData` (`docs/__gs/n`, `etn` field) |
+| `SwitchPlatform::HasDLC` | `0x06c29590` | Local `nn.aoc.Aoc` only (`CountAddOnContent` / `ListAddOnContent`); no server store or cosmetic delivery API |
+
+No new network hosts, third-party backends, or server-delivered cosmetic stores
+were added in v1.6.0 (the Upton Abbey setting, Roasts rework, and four new
+outfits are local game data/progression unlocks). `MaintenanceNotificationManager`
+is linked as part of the Unity NPLN SDK package without any game-code callers.
+
+### Recovered `nn.npln.leaderboard.v1.LeaderboardService` wire schema
+
+`SwitchPlatform` (`SetHolderData` `0x06c33fb0`, `SubmitScore` `0x06c34500`,
+`GetScore` `0x06c31fe0`) and `Kitchen.SpeedrunHelpers` (`0x032f4eb0..0x032f5420`)
+implement weekly speedrun leaderboards over three `nn.npln.leaderboard.v1.LeaderboardService`
+RPCs (verified directly from protobuf-lite `_InternalParse` / `_InternalSerialize`
+vtables at `0x0c95a2f0..0x0c95ac90` and `LeaderboardSnapshot` ctor `0x023546e0`):
+
+1. **`UpdateHolder`** (`UpdateHolderRequest` -> `Holder`):
+   - `holder = 1` (`Holder`: `name=1`, `short_id=2`, `display_name=3`, `fields=4` `MapValue`, `user=5`, `holder_id=6`, `create_time=7`, `update_time=8`)
+   - `update_mask = 2` (`google.protobuf.FieldMask`, paths `"display_name"`, `"fields"`)
+   - Client sends `holder.name = "tenants/current/holders/default"`; server resolves `"default"` to the authenticated caller's NPLN UID.
+2. **`RegisterScore`** (`RegisterScoreRequest` -> `Score`):
+   - `score = 1` (`Score`: `name=1`, `holder=2`, `int64 score=3`, `score_id=4`, `fields=5` `MapValue`, `update_time=6` `Timestamp`, `holder_data=7` `Holder`, `rank=8` `Rank{rank=1, tied_rank=2}`)
+   - `allow_overwrite = 2` (`bool`, defaults to `false`)
+   - Client constructs `score.name = "tenants/current/categories/{category}/seasons/{season}/scoreHolders/default"` and `score.holder = "tenants/current/holders/default"`, passing raw `SpeedrunScore.Milliseconds` as a positive integer (`0x02a70348` -> `0x06c346c8`).
+   - Speedrun rankings are **ascending** (lowest milliseconds = rank 1). Slower scores are ignored unless `allow_overwrite` is true.
+   - New personal bests (first score on a chart or strictly faster time) emit `leaderboard_new_best.plateup` to OpenPak Rewards.
+3. **`BrowseLeaderboard`** (`BrowseLeaderboardRequest` -> `BrowseLeaderboardResponse`):
+   - Request: `name = 1` (`tenants/current/categories/{category}/seasons/{season}`), plus `oneof condition`:
+     - `users = 3` (`repeated string holders = 1`, `string order_by = 2` — used by `GetUserLeaderboardRequest`)
+     - `around = 4` (`string holder = 1`, `int32 limit = 2`, `string page_token = 3`)
+     - `range = 5` (`int32 offset = 1`, `int32 limit = 2`, `string holder = 3`, `string page_token = 4` — used by `GetRangeLeaderboardRequest` with 0-based `offset` and `SetPageSize(300)`)
+   - Response: `leaderboard = 1` (`Leaderboard`: `name=1`, `repeated Score scores=2`, `next_page_token=3`, `previous_page_token=4`, `update_time=5`, `int32 total_score_count=6`, `season_start_time=7`, `season_end_time=8`, `has_next_page=9`, `has_previous_page=10`, `order=11` [`1` = ascending], `status=12`).
+
+Implemented in `titles/plateup/lbpb` and `titles/plateup/leaderboard.go`,
+persisted via Postgres `npln.blobs` (`kind = "plateup_leaderboards"`, `key = "all"`)
+with atomic file fallback, account erasure registration, and read-only
+`GET /api/v1/leaderboards.json` on the health listener (`:21129`). Live
+hardware/Harbor end-to-end leaderboard verification on v1.6.0-A44A remains
+tracked under `H-03`.

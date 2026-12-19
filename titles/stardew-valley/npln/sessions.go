@@ -160,6 +160,12 @@ func callerUID(ctx context.Context) string {
 	return ""
 }
 
+// CallerUID returns the authenticated caller's NPLN user id ("u-…") from ctx, or "".
+func CallerUID(ctx context.Context) string { return callerUID(ctx) }
+
+// TenantFromCtx returns the caller's NPLN tenant resource ("tenants/t-…-lp1").
+func TenantFromCtx(ctx context.Context) string { return tenantFromCtx(ctx) }
+
 // withMembers renders a session for the wire: user_sessions (field 12) is filled from the live
 // participant list; the stored copy stays bare. Password is stripped for non-members.
 func (g *sessionServer) withMembers(gsid, viewerUID string) *mmpb.GameSession {

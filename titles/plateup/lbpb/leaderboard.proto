@@ -1,0 +1,105 @@
+syntax = "proto3";
+
+// Distinct proto package avoids a global protoregistry namespace collision with
+// proto/leaderboard/v1 (Splatoon 3's newer NPLN SDK 1.38.1 schema) in the shared
+// nplnd binary. RegisterWireService registers the exact wire gRPC service name
+// "nn.npln.leaderboard.v1.LeaderboardService".
+package nn.npln.leaderboard.v1_plateup;
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "proto/common/value.proto";
+
+option go_package = "github.com/openpak/npln/titles/plateup/lbpb;lbpb";
+
+// Wire schema reconstructed from PlateUp! Switch v1.6.0 (NintendoSDK 16.2.9)
+// nn.npln.leaderboard.v1 client serialization/deserialization tables.
+
+message Holder {
+  string name = 1;
+  int64 short_id = 2;
+  string display_name = 3;
+  nn.npln.common.MapValue fields = 4;
+  string user = 5;
+  string holder_id = 6;
+  google.protobuf.Timestamp create_time = 7;
+  google.protobuf.Timestamp update_time = 8;
+}
+
+message Rank {
+  int32 rank = 1;
+  int32 tied_rank = 2;
+}
+
+message Score {
+  string name = 1;
+  string holder = 2;
+  int64 score = 3;
+  string score_id = 4;
+  nn.npln.common.MapValue fields = 5;
+  google.protobuf.Timestamp update_time = 6;
+  Holder holder_data = 7;
+  Rank rank = 8;
+}
+
+message Leaderboard {
+  string name = 1;
+  repeated Score scores = 2;
+  string next_page_token = 3;
+  string previous_page_token = 4;
+  google.protobuf.Timestamp update_time = 5;
+  int32 total_score_count = 6;
+  google.protobuf.Timestamp season_start_time = 7;
+  google.protobuf.Timestamp season_end_time = 8;
+  bool has_next_page = 9;
+  bool has_previous_page = 10;
+  int32 order = 11;
+  int32 status = 12;
+}
+
+message UpdateHolderRequest {
+  Holder holder = 1;
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message RegisterScoreRequest {
+  Score score = 1;
+  bool allow_overwrite = 2;
+}
+
+message UserCondition {
+  repeated string holders = 1;
+  string order_by = 2;
+}
+
+message AroundCondition {
+  string holder = 1;
+  int32 limit = 2;
+  string page_token = 3;
+}
+
+message RangeCondition {
+  int32 offset = 1;
+  int32 limit = 2;
+  string holder = 3;
+  string page_token = 4;
+}
+
+message BrowseLeaderboardRequest {
+  string name = 1;
+  oneof condition {
+    UserCondition users = 3;
+    AroundCondition around = 4;
+    RangeCondition range = 5;
+  }
+}
+
+message BrowseLeaderboardResponse {
+  Leaderboard leaderboard = 1;
+}
+
+service LeaderboardService {
+  rpc UpdateHolder(UpdateHolderRequest) returns (Holder);
+  rpc RegisterScore(RegisterScoreRequest) returns (Score);
+  rpc BrowseLeaderboard(BrowseLeaderboardRequest) returns (BrowseLeaderboardResponse);
+}
