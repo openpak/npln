@@ -13,6 +13,11 @@ of truth; this file is the readable summary.
 
 ## Unreleased
 
+- **Human: Fall Flat v1.6.4 review, 8-player lobby fix, participation enforcement, and Rewards metrics** (`titles/human-fall-flat/`, `titles/stardew-valley/npln/`):
+  - Verified Switch v1.6.4 (`1769472` / `0x001b0000`): upgraded to NPLN `1.43.3` + Pia `6.42.1` (`PiaUnityCore 2.14.0`, `nnSdk 20.5.15`, `Unity 6000.0.50f1`) on unchanged tenant `t-5cbc0f31-lp1` (`MainMatchmakingConfig` / `MainGameSessionSearchConfig`, `region=1`).
+  - Added `Options.DefaultMaxParticipants` (set to `8` for `human-fall-flat`) so 8-player lobbies are no longer capped at Stardew's 4-player default in `CreateGameSessionCreationTicket`, `JoinGameSession`, `QueryGameSessions`, and Gamesync `maxu`.
+  - Enforced `IsPublic` and `CanParticipate` on open `QueryGameSessions`, rejected non-member joins to closed (`CanParticipate=false`) sessions with `FailedPrecondition` (honoring `CloseSessionAsync` / Join-In-Progress OFF), honored `QueryGameSessionsRequest.page_size` (matching Pia's 25-lobby browse buffer), and extended Gamesync `mirrorProps` to handle nested `rs` maps on `docs/__stg/All`.
+  - Added `Options.OnSessionTick` and Human: Fall Flat Rewards tracking (`human_fall_flat_sessions_hosted`, `human_fall_flat_party_sessions`, `human_fall_flat_full_house`, and `human_fall_flat_levels_played` decoded from `_Pia_SystemData` `AppData` JSON).
 - **PlateUp! v1.6.0-A44A audit & weekly speedrun leaderboards** (`titles/plateup/`):
   - Audited Switch update `1.6.0-A44A` (`01003F901A83E800`, content version `1703936`, NintendoSDK `16.2.9`): confirmed unchanged NPLN transport (`t-a8f1d737-lp1`) and recovered the exact `nn.npln.leaderboard.v1.LeaderboardService` wire schema (`UpdateHolder`, `RegisterScore`, `BrowseLeaderboard`).
   - Implemented ascending speedrun leaderboards in `titles/plateup` (`lbpb` wire proto, `leaderboard.go`) with Postgres `npln.blobs` persistence (and atomic file fallback), account erasure, read-only `GET /api/v1/leaderboards.json`, and `leaderboard_new_best.plateup` OpenPak Rewards reporting on new personal bests.

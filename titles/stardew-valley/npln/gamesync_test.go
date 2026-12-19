@@ -668,3 +668,46 @@ func TestGamesyncPartialRoomDocPreservesSettingsAndPrp(t *testing.T) {
 		t.Fatalf("docs/__gs/f lost synthesized fields: %v", ff)
 	}
 }
+
+func TestMirrorPropsNestedRS(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	mm := newSessionServer()
+	mm.sessions["g-rs"] = &mmpb.GameSession{
+		Name:                "tenants/current/gameSessions/g-rs",
+		MaxParticipantCount: 8,
+		IsPublic:            true,
+		CanParticipate:      true,
+		Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"region": {ValueType: &commonpb.Value_IntegerValue{IntegerValue: 1}},
+		}},
+	}
+	hostUss := "aaaaaaaa-1111-2222"
+	mm.members["g-rs"] = []*mmpb.UserSession{{Name: "tenants/current/gameSessions/g-rs/userSessions/" + hostUss, User: "tenants/current/users/u-host"}}
+
+	gs := newGamesync(mm)
+	gs.sess[hostUss] = &gsSession{uid: "u-host", gsid: "g-rs", uss: hostUss, rank: 1}
+	ctx := gsCtx("u-host", "g-rs", hostUss)
+
+	// Host updates docs/__stg/All with nested rs.{prp, cp, ip}.
+	stgDoc := &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+		"rs": gsMap(map[string]*commonpb.Value{
+			"cp": gsBool(false),
+			"ip": gsBool(false),
+			"prp": gsMap(map[string]*commonpb.Value{
+				"_Pia_SystemData": {ValueType: &commonpb.Value_BytesValue{BytesValue: []byte(`{"v":"1.6.4"}`)}},
+			}),
+		}),
+	}}
+	if _, err := gs.WriteDocuments(ctx, &gspb.WriteDocumentsRequest{
+		WriteOperations: []*gspb.WriteOperation{gsUpdateOp("docs/__stg/All", stgDoc)},
+	}); err != nil {
+		t.Fatalf("WriteDocuments docs/__stg/All: %v", err)
+	}
+	s := mm.sessions["g-rs"]
+	if s.GetCanParticipate() || s.GetIsPublic() {
+		t.Fatalf("nested rs flags not mirrored: cp=%v ip=%v", s.GetCanParticipate(), s.GetIsPublic())
+	}
+	if got := string(s.GetProperties().GetFields()["_Pia_SystemData"].GetBytesValue()); got != `{"v":"1.6.4"}` {
+		t.Fatalf("nested rs _Pia_SystemData = %q", got)
+	}
+}

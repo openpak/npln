@@ -17,6 +17,7 @@ import (
 	emit "github.com/openpak/rewards-emit"
 
 	"github.com/openpak/npln/internal/counted"
+	commonpb "github.com/openpak/npln/proto/common"
 )
 
 // sessionMin is how long two players must share a session before it counts.
@@ -134,6 +135,42 @@ func (c *sessionClock) tick(now time.Time, gs map[string][]string) (done []sessi
 	return done
 }
 
+// SessionRewardRoom is a point-in-time snapshot of one active matchmaking room for per-title
+// rewards observers (OnSessionTick).
+type SessionRewardRoom struct {
+	ID         string
+	HostUID    string
+	Members    []string
+	Properties *commonpb.MapValue
+}
+
+func (g *sessionServer) sessionRewardRooms() []SessionRewardRoom {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := make([]SessionRewardRoom, 0, len(g.members))
+	for gsid, list := range g.members {
+		if len(list) == 0 {
+			continue
+		}
+		uids := make([]string, 0, len(list))
+		for _, m := range list {
+			uids = append(uids, lastSeg(m.GetUser()))
+		}
+		var props *commonpb.MapValue
+		if s := g.sessions[gsid]; s != nil {
+			props = s.GetProperties()
+		}
+		out = append(out, SessionRewardRoom{
+			ID:         gsid,
+			HostUID:    uids[0],
+			Members:    uids,
+			Properties: props,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
 func (g *sessionServer) sessionSnapshot() map[string][]string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -162,10 +199,12 @@ func (g *sessionServer) watchSessions(rw *emit.Client, metric string, min, every
 				clock.counted = done
 			}
 		}
+		onTick := titleOptions.OnSessionTick
 		t := time.NewTicker(every)
 		defer t.Stop()
 		for {
-			for _, p := range clock.tick(time.Now(), g.sessionSnapshot()) {
+			now := time.Now()
+			for _, p := range clock.tick(now, g.sessionSnapshot()) {
 				baas := baasOf(p.uid)
 				if baas == "" {
 					log.Printf("[Rewards] no identity for a session player yet; retrying next tick")
@@ -182,6 +221,9 @@ func (g *sessionServer) watchSessions(rw *emit.Client, metric string, min, every
 						log.Printf("[Rewards] counted session not stored: %v", err)
 					}
 				}
+			}
+			if onTick != nil {
+				onTick(now, g.sessionRewardRooms(), rw, store, min)
 			}
 			select {
 			case <-t.C:

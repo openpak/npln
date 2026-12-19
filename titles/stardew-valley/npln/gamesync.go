@@ -302,7 +302,7 @@ func stateUserFields(s *gsSession, uss string) *commonpb.MapValue {
 }
 
 func (g *gamesyncServer) mutableFields(s *gsSession) *commonpb.MapValue {
-	gsid, addr, port, maxp, pw, pub, canPart := "", envOr("NPLN_RELAY_HOST", "127.0.0.1"), envInt("NPLN_RELAY_PORT", 21010), int32(4), "", true, true
+	gsid, addr, port, maxp, pw, pub, canPart := "", envOr("NPLN_RELAY_HOST", "127.0.0.1"), envInt("NPLN_RELAY_PORT", 21010), defaultMaxParticipants(), "", true, true
 	var prp *commonpb.MapValue
 	if s != nil {
 		gsid = s.gsid
@@ -418,7 +418,7 @@ func (g *gamesyncServer) roomFields(sub string, s *gsSession) *commonpb.MapValue
 
 // roomFieldsLocked: caller holds g.mu; lock order g.mu -> g.mm.mu.
 func (g *gamesyncServer) roomFieldsLocked(sub string, s *gsSession) *commonpb.MapValue {
-	gsid, addr, port, maxp, pw, pub, canPart := "", envOr("NPLN_RELAY_HOST", "127.0.0.1"), envInt("NPLN_RELAY_PORT", 21010), int32(4), "", true, true
+	gsid, addr, port, maxp, pw, pub, canPart := "", envOr("NPLN_RELAY_HOST", "127.0.0.1"), envInt("NPLN_RELAY_PORT", 21010), defaultMaxParticipants(), "", true, true
 	var prp *commonpb.MapValue
 	count := 1
 	if s != nil {
@@ -1014,10 +1014,15 @@ func (g *gamesyncServer) apply(ctx context.Context, ops []*gspb.WriteOperation) 
 // mirrorProps republishes a written document's `prp` map (the Pia session properties — the
 // host's UpdateNetworkProperty job writes `prp._Pia_SystemData` with the lobby application data
 // appended, plus `ip`, `cp` and `pw`) into the farm's GameSession, so QueryGameSessions hands
-// searchers the updated blob and visibility/participation flags. Nintendo's backend does the same
-// (__gs/m). Caller holds g.mu; lock order g.mu -> g.mm.mu as in roomFieldsLocked.
+// searchers the updated blob and visibility/participation flags. Supports both docs/__gs/m
+// (top-level prp/ip/cp/pw) and docs/__stg/All (nested under rs). Caller holds g.mu; lock order
+// g.mu -> g.mm.mu as in roomFieldsLocked.
 func (g *gamesyncServer) mirrorProps(gsid string, doc *commonpb.MapValue) {
-	prp, ip, cp, pw := doc.GetFields()["prp"].GetMapValue(), doc.GetFields()["ip"], doc.GetFields()["cp"], doc.GetFields()["pw"]
+	fields := doc.GetFields()
+	if rs := fields["rs"].GetMapValue(); rs != nil && fields["prp"] == nil && fields["ip"] == nil && fields["cp"] == nil && fields["pw"] == nil {
+		fields = rs.GetFields()
+	}
+	prp, ip, cp, pw := fields["prp"].GetMapValue(), fields["ip"], fields["cp"], fields["pw"]
 	if gsid == "" || (prp == nil && ip == nil && cp == nil && pw == nil) {
 		return
 	}

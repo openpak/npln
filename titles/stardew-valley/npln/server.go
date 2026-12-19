@@ -24,6 +24,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/openpak/npln/bans"
+	"github.com/openpak/npln/internal/counted"
 	emit "github.com/openpak/rewards-emit"
 
 	authpb "github.com/openpak/npln/proto/auth/v1"
@@ -169,6 +170,12 @@ type Options struct {
 	// AlternateAppID allows a second edition on the same tenant.
 	AlternateAppID string
 
+	// DefaultMaxParticipants overrides Stardew's 4-player fallback when a title's
+	// CreateGameSessionCreationTicket omits max_participant_count and its matchmaking
+	// config does not imply a capacity in capacityFromConfig (e.g. Human: Fall Flat's
+	// MainMatchmakingConfig holds up to 8 players).
+	DefaultMaxParticipants int32
+
 	// LatencyServers supplies fresh resource names and regions for a title's latency list.
 	// The session service fills in the configured OpenPak UDP endpoint. Nil uses one candidate.
 	LatencyServers func(tenant string) []*mmpb.LatencyMeasurementServer
@@ -211,6 +218,11 @@ type Options struct {
 	// other player for REWARDS_SESSION_MIN (default 3 minutes). Nil or no metric means off.
 	Rewards       *emit.Client
 	RewardsMetric string
+
+	// OnSessionTick runs on every rewards watcher tick with the live session snapshots so a title
+	// can emit additional authoritative metrics (for example hosted sessions, full-party lobbies,
+	// or played levels parsed from session properties) using the same durable store and clock.
+	OnSessionTick func(now time.Time, rooms []SessionRewardRoom, rw *emit.Client, store counted.Store, min time.Duration)
 }
 
 // titleOptions are the hosted title's Options; a package variable for the same reason as Tenant.

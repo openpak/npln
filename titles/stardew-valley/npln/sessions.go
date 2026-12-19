@@ -178,6 +178,13 @@ func (g *sessionServer) withMembers(gsid, viewerUID string) *mmpb.GameSession {
 	return s
 }
 
+func defaultMaxParticipants() int32 {
+	if titleOptions.DefaultMaxParticipants > 0 {
+		return titleOptions.DefaultMaxParticipants
+	}
+	return 4 // Stardew farms hold up to 4 players
+}
+
 // ---- hosting ----
 
 func (g *sessionServer) CreateGameSessionCreationTicket(ctx context.Context, req *mmpb.CreateGameSessionCreationTicketRequest) (*mmpb.GameSessionCreationTicket, error) {
@@ -194,7 +201,7 @@ func (g *sessionServer) CreateGameSessionCreationTicket(ctx context.Context, req
 	hostUD := userDef(hostUser, firstUserDef(in.GetUserDefinitions()))
 	room := &mmpb.GameSession{
 		Name:                    gsName,
-		MaxParticipantCount:     4, // Stardew farms hold up to 4 players
+		MaxParticipantCount:     defaultMaxParticipants(),
 		CurrentParticipantCount: 1,
 		CanParticipate:          true,
 		State:                   mmpb.GameSession_ACTIVE,
@@ -478,7 +485,7 @@ func (g *sessionServer) QueryGameSessions(ctx context.Context, req *mmpb.QueryGa
 			}
 		}
 		full := g.withMembers(id, viewer)
-		if titleOptions.IndexedSessionProperties && len(req.GetUsers()) == 0 {
+		if len(req.GetUsers()) == 0 {
 			if !full.GetIsPublic() {
 				recordSkip(id, "private")
 				continue
@@ -501,6 +508,9 @@ func (g *sessionServer) QueryGameSessions(ctx context.Context, req *mmpb.QueryGa
 			continue
 		}
 		out.GameSessions = append(out.GameSessions, full)
+		if ps := req.GetPageSize(); ps > 0 && len(out.GameSessions) >= int(ps) {
+			break
+		}
 	}
 	log.Printf("[MM] QueryGameSessions cfg=%s users=%d props=%s active=%d -> %d session(s)", searchCfg, len(req.GetUsers()), propSchema(req.GetProperties()), active, len(out.GameSessions))
 	if len(out.GameSessions) == 0 {
@@ -700,6 +710,9 @@ func (g *sessionServer) JoinGameSession(ctx context.Context, req *mmpb.JoinGameS
 		// Another version's session does not exist for this player.
 		log.Printf("[MM] Join %s refused for %s (version %s, theirs %s)", redact.Tag(gsid), redact.Seg(ud.GetUser()), g.versions[gsid], mine)
 		return nil, status.Errorf(codes.NotFound, "game session %q not found", req.GetName())
+	}
+	if !s.GetCanParticipate() && !memberOf(g.members[gsid], ud.GetUser()) {
+		return nil, status.Error(codes.FailedPrecondition, "game session is closed")
 	}
 	if s.GetPassword() != "" && req.GetPassword() != s.GetPassword() {
 		return nil, status.Error(codes.PermissionDenied, "wrong password")

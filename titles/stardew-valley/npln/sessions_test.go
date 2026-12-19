@@ -755,3 +755,94 @@ func TestIndexedSessionPropertiesQuery(t *testing.T) {
 		t.Fatalf("configs[%s] leaked after host left", lobbyID)
 	}
 }
+
+func TestDefaultMaxParticipantsClosedAndPageSize(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", "test-key")
+	prevOpts, prevDelay := titleOptions, createTrackDelay
+	titleOptions = Options{DefaultMaxParticipants: 8}
+	createTrackDelay = 0
+	t.Cleanup(func() { titleOptions, createTrackDelay = prevOpts, prevDelay })
+
+	g := newSessionServer()
+	hostCtx := bearerCtx(100, "u-hff-host")
+	intVal := func(n int64) *commonpb.Value { return &commonpb.Value{ValueType: &commonpb.Value_IntegerValue{IntegerValue: n}} }
+
+	tk, err := g.CreateGameSessionCreationTicket(hostCtx, &mmpb.CreateGameSessionCreationTicketRequest{
+		GameSessionCreationTicket: &mmpb.GameSessionCreationTicket{
+			MatchmakingConfig: "tenants/current/matchmakingConfigs/MainMatchmakingConfig",
+			UserDefinitions:   []*mmpb.UserDefinition{{User: "tenants/current/users/current"}},
+			GameSession: &mmpb.GameSession{
+				Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{"region": intVal(1)}},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	gs := g.tickets[lastSeg(tk.GetName())].GetGameSession()
+	if gs.GetMaxParticipantCount() != 8 {
+		t.Fatalf("MaxParticipantCount=%d, want 8", gs.GetMaxParticipantCount())
+	}
+
+	// Players 2..8 join cleanly; player 9 is rejected with ResourceExhausted.
+	for i := 2; i <= 8; i++ {
+		uid := fmt.Sprintf("u-hff-p%d", i)
+		if _, err := g.JoinGameSession(bearerCtx(uint64(100+i), uid), &mmpb.JoinGameSessionRequest{
+			Name:            gs.GetName(),
+			UserDefinitions: []*mmpb.UserDefinition{{User: "tenants/current/users/current"}},
+		}); err != nil {
+			t.Fatalf("join player %d failed: %v", i, err)
+		}
+	}
+	if _, err := g.JoinGameSession(bearerCtx(109, "u-hff-p9"), &mmpb.JoinGameSessionRequest{
+		Name:            gs.GetName(),
+		UserDefinitions: []*mmpb.UserDefinition{{User: "tenants/current/users/current"}},
+	}); status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("9th player join got %v, want ResourceExhausted", err)
+	}
+
+	// Drop player 8 so room has vacancy, then close participation (CloseSessionAsync).
+	g.dropMember(lastSeg(gs.GetName()), Tenant+"/users/u-hff-p8")
+	g.sessions[lastSeg(gs.GetName())].CanParticipate = false
+
+	// Closed lobby is hidden from open QueryGameSessions and rejects new joiners.
+	searchReq := &mmpb.QueryGameSessionsRequest{
+		GameSessionSearchConfig: "tenants/current/gameSessionSearchConfigs/MainGameSessionSearchConfig",
+		Properties:              &commonpb.MapValue{Fields: map[string]*commonpb.Value{"region": intVal(1)}},
+	}
+	if q, err := g.QueryGameSessions(bearerCtx(109, "u-hff-p9"), searchReq); err != nil || len(q.GetGameSessions()) != 0 {
+		t.Fatalf("closed lobby returned in open query: len=%d err=%v", len(q.GetGameSessions()), err)
+	}
+	if _, err := g.JoinGameSession(bearerCtx(109, "u-hff-p9"), &mmpb.JoinGameSessionRequest{
+		Name:            gs.GetName(),
+		UserDefinitions: []*mmpb.UserDefinition{{User: "tenants/current/users/current"}},
+	}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("join closed lobby got %v, want FailedPrecondition", err)
+	}
+
+	// Reopening makes the lobby discoverable and joinable again.
+	g.sessions[lastSeg(gs.GetName())].CanParticipate = true
+	if q, err := g.QueryGameSessions(bearerCtx(109, "u-hff-p9"), searchReq); err != nil || len(q.GetGameSessions()) != 1 {
+		t.Fatalf("reopened lobby query: len=%d err=%v, want 1", len(q.GetGameSessions()), err)
+	}
+
+	// PageSize caps returned sessions (e.g. Pia browsedSessionPropertyListNum = 25).
+	for i := 0; i < 3; i++ {
+		_, err := g.CreateGameSessionCreationTicket(bearerCtx(uint64(200+i), fmt.Sprintf("u-extra-%d", i)), &mmpb.CreateGameSessionCreationTicketRequest{
+			GameSessionCreationTicket: &mmpb.GameSessionCreationTicket{
+				MatchmakingConfig: "tenants/current/matchmakingConfigs/MainMatchmakingConfig",
+				UserDefinitions:   []*mmpb.UserDefinition{{User: "tenants/current/users/current"}},
+				GameSession: &mmpb.GameSession{
+					Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{"region": intVal(1)}},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("create extra %d: %v", i, err)
+		}
+	}
+	searchReq.PageSize = 2
+	if q, err := g.QueryGameSessions(bearerCtx(109, "u-hff-p9"), searchReq); err != nil || len(q.GetGameSessions()) != 2 {
+		t.Fatalf("page_size=2 query returned %d sessions (err=%v), want 2", len(q.GetGameSessions()), err)
+	}
+}
