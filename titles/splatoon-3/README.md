@@ -107,8 +107,9 @@ storage is limited to 2 MiB per player and 64 MiB per store. Plaza collections
 (`picturePosts`, `deckPosts`, `lockerPosts`, `photoPosts`) use a UUID in place of a
 user path; the first successful write binds the document to its creator. Only that
 account may import its upload or modify the document. `Locker` and `Canola` index
-registered documents persistently, prioritize friends on `SelectDocuments`, and
-mirror deduplicated `IkasuDocument` ("Fresh!") counts onto the live UGC document.
+registered documents persistently, prioritize friends and exclude blocked users on
+`SelectDocuments`, and mirror deduplicated `IkasuDocument` ("Fresh!") counts onto the
+live UGC document.
 `Replay` mints deterministic 16-character `R...` replay codes and serves
 `ResolveReplayCode` and `FulfillReservations`. Erasing an account removes its posts,
 ownership records, attachments, replay codes, votes, leaderboard scores, and global

@@ -11,6 +11,12 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.19.1 — 2026-12-19
+
+- **Switch user block list across NPLN Friends and Splatoon 3 plaza** (`titles/splatoon-3/npln/`, `titles/stardew-valley/npln/`, openpak/prds#614):
+  - Read `blocks` from `nx-baas` `/internal/switch/identity` to populate `Friends/ListBlockingUsers` and `SubscribeFriendUsers` (`blocking_accounts`) on both Splatoon 3 and shared NPLN titles.
+  - Exclude blocked players' documents from Splatoon 3 `Locker` and `Canola` `SelectDocuments` results.
+
 ## v0.19.0 — 2026-12-19
 
 - **Splatoon 3 full v11.3.0 NPLN feature parity** (`proto/`, `titles/splatoon-3/`, `titles/stardew-valley/npln/`, openpak/prds#614):

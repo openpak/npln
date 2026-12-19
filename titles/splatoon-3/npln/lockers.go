@@ -246,9 +246,15 @@ func (p *plazaIndex) selectDocs(ctx context.Context, req *toyohrpb.SelectDocumen
 		return nil, status.Error(codes.Unauthenticated, "no bearer token for this call")
 	}
 	friendSet := map[string]bool{}
+	blockedSet := map[string]bool{}
 	if me, ok := callerAccount(ctx); ok {
 		for _, f := range me.Friends {
 			friendSet[f.UserID()] = true
+		}
+		for _, b := range me.Blocks {
+			if b != "" {
+				blockedSet[userID(b)] = true
+			}
 		}
 	}
 	limit := plazaMaxSelect
@@ -264,7 +270,7 @@ func (p *plazaIndex) selectDocs(ctx context.Context, req *toyohrpb.SelectDocumen
 	p.initLocked()
 	candidates := make([]*plazaEntry, 0, len(p.items))
 	for _, e := range p.items {
-		if kinds[e.Kind] {
+		if kinds[e.Kind] && !blockedSet[e.Owner] {
 			candidates = append(candidates, e)
 		}
 	}

@@ -58,6 +58,7 @@ type Account struct {
 	BaasUserID string   `json:"baas_user_id"`
 	Nickname   string   `json:"nickname"`
 	Friends    []Friend `json:"friends"`
+	Blocks     []string `json:"blocks"`
 	Country    string   `json:"country"` // where the player lives; picks the region node for their rooms
 }
 

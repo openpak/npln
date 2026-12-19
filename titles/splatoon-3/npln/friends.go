@@ -45,10 +45,29 @@ func (s *friendsServer) ActivateUser(_ context.Context, req *friendspb.ActivateU
 	return &friendspb.ActivateUserResponse{}, nil
 }
 
-// ListBlockingUsers: OpenPak has no block graph yet, so nobody is blocked. The empty answer still
-// has to arrive — the client waits on it before its session setup is ready.
-func (s *friendsServer) ListBlockingUsers(_ context.Context, _ *friendspb.ListBlockingUsersRequest) (*friendspb.ListBlockingUsersResponse, error) {
-	return &friendspb.ListBlockingUsersResponse{}, nil
+func blockingUser(tenant, myUID, blockedBaas string) *friendspb.BlockingUser {
+	uid := userID(blockedBaas)
+	return &friendspb.BlockingUser{
+		Name:         tenant + "/users/" + myUID + "/blockingUsers/" + uid,
+		BlockingUser: tenant + "/users/" + uid,
+		NsaId:        blockedBaas,
+	}
+}
+
+// ListBlockingUsers returns the caller's Switch block list from nx-baas.
+func (s *friendsServer) ListBlockingUsers(ctx context.Context, _ *friendspb.ListBlockingUsersRequest) (*friendspb.ListBlockingUsersResponse, error) {
+	out := &friendspb.ListBlockingUsersResponse{}
+	me, ok := callerAccount(ctx)
+	if !ok {
+		return out, nil
+	}
+	tenant := tenantFromCtx(ctx)
+	for _, b := range me.Blocks {
+		if b != "" {
+			out.BlockingUsers = append(out.BlockingUsers, blockingUser(tenant, me.UserID(), b))
+		}
+	}
+	return out, nil
 }
 
 func friendUser(tenant, myUID string, f Friend) *friendspb.FriendUser {
@@ -101,6 +120,21 @@ func friendAccounts(ctx context.Context, me *Account) []*friendspb.SubscribeFrie
 	return out
 }
 
+func blockingAccounts(ctx context.Context, me *Account) []*friendspb.SubscribeFriendUsersResponse_BlockingAccount {
+	tenant := tenantFromCtx(ctx)
+	out := make([]*friendspb.SubscribeFriendUsersResponse_BlockingAccount, 0, len(me.Blocks))
+	for _, b := range me.Blocks {
+		if b == "" {
+			continue
+		}
+		out = append(out, &friendspb.SubscribeFriendUsersResponse_BlockingAccount{
+			NsaId: b,
+			Users: []*friendspb.BlockingUser{blockingUser(tenant, me.UserID(), b)},
+		})
+	}
+	return out
+}
+
 // chunkAccounts splits the list so no single message greatly exceeds the byte budget. An account
 // that is on its own over budget still goes out alone rather than being dropped: a friend missing
 // from the list is worse than a large message.
@@ -129,9 +163,11 @@ func (s *friendsServer) SubscribeFriendUsers(_ *friendspb.SubscribeFriendUsersRe
 	ka := durationpb.New(friendKeepAlive)
 
 	var accounts []*friendspb.SubscribeFriendUsersResponse_FriendAccount
+	var blocked []*friendspb.SubscribeFriendUsersResponse_BlockingAccount
 	if me, ok := callerAccount(ctx); ok {
 		accounts = friendAccounts(ctx, me)
-		log.Printf("[Friends] Subscribe uid=%s -> %d friend(s)", redact.Tag(me.UserID()), len(accounts))
+		blocked = blockingAccounts(ctx, me)
+		log.Printf("[Friends] Subscribe uid=%s -> %d friend(s), %d blocked", redact.Tag(me.UserID()), len(accounts), len(blocked))
 	}
 	if len(accounts) == 0 {
 		// A friendless response is a known risk, not a known-good answer: an empty
@@ -150,6 +186,7 @@ func (s *friendsServer) SubscribeFriendUsers(_ *friendspb.SubscribeFriendUsersRe
 		msg := &friendspb.SubscribeFriendUsersResponse{FriendAccounts: b}
 		if i == 0 {
 			msg.KeepAliveInterval = ka
+			msg.BlockingAccounts = blocked
 		}
 		if err := stream.Send(msg); err != nil {
 			return nil

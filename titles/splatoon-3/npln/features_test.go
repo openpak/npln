@@ -698,3 +698,77 @@ func TestPresenceInstantNotification(t *testing.T) {
 	<-done
 	_ = timestamppb.Now()
 }
+
+type fakeFriendsSubStream struct {
+	grpc.ServerStream
+	ctx context.Context
+	ch  chan *friendspb.SubscribeFriendUsersResponse
+}
+
+func (f *fakeFriendsSubStream) Context() context.Context { return f.ctx }
+func (f *fakeFriendsSubStream) Send(r *friendspb.SubscribeFriendUsersResponse) error {
+	f.ch <- r
+	return nil
+}
+
+func TestBlockingUsersAndPlazaFilter(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("NPLN_JWT_KEY", dir+"/jwt.pem")
+	t.Setenv("NPLN_ROTATION", dir+"/rotation.json")
+	t.Setenv("NX_INTERNAL_KEY", "k")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"pid":201,"baas_user_id":"alice","nickname":"Alice","friends":[{"pid":202,"baas_user_id":"bob","nickname":"Bob"}],"blocks":["troll-baas"]}`))
+	}))
+	defer srv.Close()
+	old := adapterURL
+	adapterURL = srv.URL
+	defer func() { adapterURL = old }()
+
+	aliceUID := userID("alice")
+	bobUID := userID("bob")
+	trollUID := userID("troll-baas")
+
+	ctx, cancel := context.WithCancel(bearerCtx(201, aliceUID))
+	defer cancel()
+
+	// ListBlockingUsers returns the blocked player from nx-baas.
+	fs := &friendsServer{}
+	lb, err := fs.ListBlockingUsers(ctx, &friendspb.ListBlockingUsersRequest{})
+	if err != nil || len(lb.GetBlockingUsers()) != 1 || lb.GetBlockingUsers()[0].GetNsaId() != "troll-baas" || lastSeg(lb.GetBlockingUsers()[0].GetBlockingUser()) != trollUID {
+		t.Fatalf("ListBlockingUsers: %v %v", lb, err)
+	}
+
+	// SubscribeFriendUsers streams both FriendAccounts and BlockingAccounts.
+	stream := &fakeFriendsSubStream{ctx: ctx, ch: make(chan *friendspb.SubscribeFriendUsersResponse, 4)}
+	done := make(chan error, 1)
+	go func() {
+		done <- fs.SubscribeFriendUsers(&friendspb.SubscribeFriendUsersRequest{}, stream)
+	}()
+	select {
+	case msg := <-stream.ch:
+		if len(msg.GetFriendAccounts()) != 1 || len(msg.GetBlockingAccounts()) != 1 || msg.GetBlockingAccounts()[0].GetNsaId() != "troll-baas" {
+			t.Fatalf("SubscribeFriendUsers: friends=%v blocked=%v", msg.GetFriendAccounts(), msg.GetBlockingAccounts())
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("SubscribeFriendUsers timed out")
+	}
+	cancel()
+	<-done
+
+	// Blocked users' plaza drawings are filtered out from SelectDocuments.
+	ugc := newUGCStore(dir + "/ugc.json")
+	idx := newPlazaIndex(ugc)
+	ca := &canola{idx: idx}
+	bobPic := pictureCollection + "11111111-2222-3333-4444-aaaaaaaaaaaa"
+	trollPic := pictureCollection + "11111111-2222-3333-4444-bbbbbbbbbbbb"
+	ugc.put(bobPic, &commonpb.MapValue{Fields: map[string]*commonpb.Value{"owner": sv(bobUID)}})
+	ugc.put(trollPic, &commonpb.MapValue{Fields: map[string]*commonpb.Value{"owner": sv(trollUID)}})
+	_, _ = ca.RegisterDocument(bearerCtx(202, bobUID), &toyohrpb.CanolaRegisterDocumentRequest{Name: Tenant + ugcDocsPart + bobPic})
+	_, _ = ca.RegisterDocument(bearerCtx(203, trollUID), &toyohrpb.CanolaRegisterDocumentRequest{Name: Tenant + ugcDocsPart + trollPic})
+
+	sel, err := ca.SelectDocuments(bearerCtx(201, aliceUID), &toyohrpb.SelectDocumentsRequest{Type: "picturePosts"})
+	if err != nil || len(sel.GetDocuments()) != 1 || !strings.HasSuffix(sel.GetDocuments()[0].GetName(), bobPic) {
+		t.Fatalf("blocked post not filtered: docs=%v err=%v", sel.GetDocuments(), err)
+	}
+}

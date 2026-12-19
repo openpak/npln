@@ -20,8 +20,32 @@ func (s *friendsServer) ActivateUser(ctx context.Context, req *friendspb.Activat
 	return &friendspb.ActivateUserResponse{}, nil
 }
 
+func blockingUser(tenant, myUID, blockedBaas string) *friendspb.BlockingUser {
+	uid := userID(blockedBaas)
+	return &friendspb.BlockingUser{
+		Name:         tenant + "/users/" + myUID + "/blockingUsers/" + uid,
+		BlockingUser: tenant + "/users/" + uid,
+		NsaId:        blockedBaas,
+	}
+}
+
 func (s *friendsServer) ListBlockingUsers(ctx context.Context, req *friendspb.ListBlockingUsersRequest) (*friendspb.ListBlockingUsersResponse, error) {
-	return &friendspb.ListBlockingUsersResponse{}, nil
+	out := &friendspb.ListBlockingUsersResponse{}
+	pid, ok := callerPID(ctx)
+	if !ok {
+		return out, nil
+	}
+	me, err := lookupAccount(pid)
+	if err != nil {
+		return out, nil
+	}
+	tenant := tenantFromCtx(ctx)
+	for _, b := range me.Blocks {
+		if b != "" {
+			out.BlockingUsers = append(out.BlockingUsers, blockingUser(tenant, me.UserID(), b))
+		}
+	}
+	return out, nil
 }
 
 func friendUser(tenant, myUID string, f Friend) *friendspb.FriendUser {
@@ -59,13 +83,23 @@ func (s *friendsServer) SubscribeFriendUsers(req *friendspb.SubscribeFriendUsers
 	first := &friendspb.SubscribeFriendUsersResponse{KeepAliveInterval: ka}
 	if pid, ok := callerPID(ctx); ok {
 		if me, err := lookupAccount(pid); err == nil {
+			tenant := tenantFromCtx(ctx)
 			for _, f := range me.Friends {
 				first.FriendAccounts = append(first.FriendAccounts, &friendspb.SubscribeFriendUsersResponse_FriendAccount{
 					NsaId: f.BaasUserID,
-					Users: []*friendspb.FriendUser{friendUser(tenantFromCtx(ctx), me.UserID(), f)},
+					Users: []*friendspb.FriendUser{friendUser(tenant, me.UserID(), f)},
 				})
 			}
-			log.Printf("[Friends] Subscribe pid=%s -> %d friend(s)", redact.Tag(pid), len(me.Friends))
+			for _, b := range me.Blocks {
+				if b == "" {
+					continue
+				}
+				first.BlockingAccounts = append(first.BlockingAccounts, &friendspb.SubscribeFriendUsersResponse_BlockingAccount{
+					NsaId: b,
+					Users: []*friendspb.BlockingUser{blockingUser(tenant, me.UserID(), b)},
+				})
+			}
+			log.Printf("[Friends] Subscribe pid=%s -> %d friend(s), %d blocked", redact.Tag(pid), len(me.Friends), len(first.BlockingAccounts))
 		}
 	}
 	if err := stream.Send(first); err != nil {
