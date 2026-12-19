@@ -353,3 +353,65 @@ func (l *leaderboardServer) eraseUsers(set map[string]bool) (int, error) {
 	}
 	return removed, nil
 }
+
+// LeaderboardEntryView is a zero-PII public ranking row for /api/v1/leaderboards.json.
+type LeaderboardEntryView struct {
+	Rank      int64     `json:"rank"`
+	TiedRank  int64     `json:"tied_rank"`
+	Score     int64     `json:"score"`
+	Nickname  string    `json:"nickname,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// LeaderboardChartView summarizes one Splatoon 3 leaderboard chart.
+type LeaderboardChartView struct {
+	Chart      string                 `json:"chart"`
+	TotalCount int64                  `json:"total_count"`
+	Top        []LeaderboardEntryView `json:"top"`
+}
+
+// View returns all leaderboard charts sorted by chart name, capped to topN rows per chart.
+func (l *leaderboardServer) View(topN int) []LeaderboardChartView {
+	if topN <= 0 {
+		topN = 100
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.initLocked()
+	keys := make([]string, 0, len(l.charts))
+	for k := range l.charts {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]LeaderboardChartView, 0, len(keys))
+	for _, k := range keys {
+		entries := l.sortedEntriesLocked(k)
+		if len(entries) == 0 {
+			continue
+		}
+		limit := len(entries)
+		if limit > topN {
+			limit = topN
+		}
+		rows := make([]LeaderboardEntryView, 0, limit)
+		var tiedRank int64
+		for i := 0; i < limit; i++ {
+			if i == 0 || entries[i].Score != entries[i-1].Score {
+				tiedRank = int64(i + 1)
+			}
+			rows = append(rows, LeaderboardEntryView{
+				Rank:      int64(i + 1),
+				TiedRank:  tiedRank,
+				Score:     entries[i].Score,
+				Nickname:  entries[i].Nickname,
+				UpdatedAt: entries[i].UpdatedAt.UTC(),
+			})
+		}
+		out = append(out, LeaderboardChartView{
+			Chart:      k,
+			TotalCount: int64(len(entries)),
+			Top:        rows,
+		})
+	}
+	return out
+}

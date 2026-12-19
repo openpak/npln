@@ -197,3 +197,40 @@ func TestEventsAdminAndScheduleAPI(t *testing.T) {
 		t.Fatalf("delete missing: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestLeaderboardsJSON(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("NPLN_ROTATION", filepath.Join(dir, "rotation.json"))
+	npln.Leaderboards.Reset()
+	npln.GlobalCounters.Reset()
+	defer func() {
+		npln.Leaderboards.Reset()
+		npln.GlobalCounters.Reset()
+	}()
+
+	npln.Leaderboards.RecordScore("categories/BigRun/seasons/br-1", "u-alice", "Alice", 160)
+	npln.Leaderboards.RecordScore("categories/BigRun/seasons/br-1", "u-bob", "Bob", 140)
+	npln.GlobalCounters.Add("counters/BigRun/seasons/br-1", 300, []string{"u-alice", "u-bob"})
+
+	mux := http.NewServeMux()
+	routes(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/leaderboards.json", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Game           string                      `json:"game"`
+		Charts         []npln.LeaderboardChartView `json:"charts"`
+		GlobalCounters []npln.GlobalCounterView    `json:"global_counters"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if out.Game != "s3" || len(out.Charts) != 1 || len(out.Charts[0].Top) != 2 || out.Charts[0].Top[0].Score != 160 {
+		t.Fatalf("unexpected charts: %+v", out.Charts)
+	}
+	if len(out.GlobalCounters) != 1 || out.GlobalCounters[0].Count != 300 || out.GlobalCounters[0].HolderCount != 2 {
+		t.Fatalf("unexpected global_counters: %+v", out.GlobalCounters)
+	}
+}

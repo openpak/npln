@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -219,4 +220,42 @@ func (g *globalCounterServer) eraseUsers(set map[string]bool) (int, error) {
 		return 0, err
 	}
 	return removed, nil
+}
+
+// GlobalCounterView is a zero-PII summary of one Big Run / community global counter season.
+type GlobalCounterView struct {
+	Season      string    `json:"season"`
+	Count       int64     `json:"count"`
+	HolderCount int64     `json:"holder_count"`
+	StartTime   time.Time `json:"start_time,omitempty"`
+	EndTime     time.Time `json:"end_time,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at,omitempty"`
+}
+
+// View returns all global counter seasons sorted by season key.
+func (g *globalCounterServer) View() []GlobalCounterView {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.initLocked()
+	keys := make([]string, 0, len(g.seasons))
+	for k := range g.seasons {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]GlobalCounterView, 0, len(keys))
+	for _, k := range keys {
+		rec := g.seasons[k]
+		if rec == nil {
+			continue
+		}
+		out = append(out, GlobalCounterView{
+			Season:      k,
+			Count:       rec.Count,
+			HolderCount: int64(len(rec.Holders)),
+			StartTime:   rec.StartTime.UTC(),
+			EndTime:     rec.EndTime.UTC(),
+			UpdatedAt:   rec.UpdatedAt.UTC(),
+		})
+	}
+	return out
 }

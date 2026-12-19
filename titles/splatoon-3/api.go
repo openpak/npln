@@ -42,6 +42,7 @@ func routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/schedule.json", serveSchedule)
 	mux.HandleFunc("GET /api/v1/fests.json", serveFests)
 	mux.HandleFunc("GET /api/v1/events.json", serveEvents)
+	mux.HandleFunc("GET /api/v1/leaderboards.json", serveLeaderboards)
 	mux.HandleFunc("POST /internal/v1/fests/validate", festAdminAuth(validateFest))
 	mux.HandleFunc("PUT /internal/v1/fests", festAdminAuth(upsertFest))
 	mux.HandleFunc("DELETE /internal/v1/fests/{id}", festAdminAuth(deleteFest))
@@ -198,6 +199,17 @@ func serveFests(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "public, max-age=30")
 	_ = json.NewEncoder(w).Encode(map[string]any{"game": "s3", "fests": npln.Fests.View(time.Now().UTC())})
+}
+
+// serveLeaderboards lists Splatoon 3 leaderboards and Big Run global counters for OpenSplat and Pakka.
+func serveLeaderboards(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "public, max-age=30")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"game":            "s3",
+		"charts":          npln.Leaderboards.View(100),
+		"global_counters": npln.GlobalCounters.View(),
+	})
 }
 
 func keyEqual(a, b string) bool {

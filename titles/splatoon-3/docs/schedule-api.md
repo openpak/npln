@@ -59,6 +59,17 @@ Returns all configured Big Run, Eggstra Work, and Challenge definitions together
 
 Empty arrays when none are configured.
 
+## `GET /api/v1/leaderboards.json`
+
+Returns zero-PII top-100 summaries of recorded Splatoon 3 leaderboard charts (X Battle, Challenges, Big Run, Eggstra Work) alongside Big Run global Golden Egg counter totals and unique contributor counts:
+
+```json
+{"game": "s3", "charts": [{"chart": "categories/BigRun/seasons/...", "total_count": 2, "top": [{"rank": 1, "tied_rank": 1, "score": 160, "nickname": "Alice", "updated_at": "..."}]}],
+ "global_counters": [{"season": "counters/BigRun/seasons/...", "count": 300, "holder_count": 2, "start_time": "...", "end_time": "...", "updated_at": "..."}]}
+```
+
+Empty arrays when no scores or counters are recorded yet.
+
 ## Internal Splatfest & event management endpoints (`NPLN_FEST_ADMIN_KEY`)
 
 When `NPLN_FEST_ADMIN_KEY` is set, the same internal listener also serves (authenticated via `X-Internal-Key`; `404` when unset):

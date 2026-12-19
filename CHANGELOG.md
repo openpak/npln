@@ -11,6 +11,11 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.19.2 — 2026-12-19
+
+- **Splatoon 3 read-only leaderboards & global counters HTTP API** (`titles/splatoon-3/`, openpak/prds#614):
+  - Added `GET /api/v1/leaderboards.json` on the internal health listener returning zero-PII top-100 summaries of recorded Splatoon 3 leaderboards (`charts`) and Big Run global Golden Egg totals (`global_counters`) for OpenSplat and Pakka.
+
 ## v0.19.1 — 2026-12-19
 
 - **Switch user block list across NPLN Friends and Splatoon 3 plaza** (`titles/splatoon-3/npln/`, `titles/stardew-valley/npln/`, openpak/prds#614):
