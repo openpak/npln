@@ -13,6 +13,8 @@ of truth; this file is the readable summary.
 
 ## Unreleased
 
+- Register Minecraft Bedrock (`0100D71004694000`, `NPLN_TITLE=minecraft-bedrock`, tenant `tenants/t-b4c1082f-lp1`, ports `21132`/`21133`/`24580`, `ConfigProperties: true`, `DefaultMaxParticipants: 8`, `RewardsMetric: "game_sessions.minecraft"`) observed live on Switch update `v1.26.71` (`openpak/prds#625`).
+
 - **Human: Fall Flat v1.6.4 review, 8-player lobby fix, participation enforcement, and Rewards metrics** (`titles/human-fall-flat/`, `titles/stardew-valley/npln/`):
   - Verified Switch v1.6.4 (`1769472` / `0x001b0000`): upgraded to NPLN `1.43.3` + Pia `6.42.1` (`PiaUnityCore 2.14.0`, `nnSdk 20.5.15`, `Unity 6000.0.50f1`) on unchanged tenant `t-5cbc0f31-lp1` (`MainMatchmakingConfig` / `MainGameSessionSearchConfig`, `region=1`).
   - Added `Options.DefaultMaxParticipants` (set to `8` for `human-fall-flat`) so 8-player lobbies are no longer capped at Stardew's 4-player default in `CreateGameSessionCreationTicket`, `JoinGameSession`, `QueryGameSessions`, and Gamesync `maxu`.

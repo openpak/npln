@@ -24,6 +24,7 @@ module under `titles/` and one line to `titles/titles.go`.
 | [Hamster Playground](https://openpak.org/titles) | `010035901701A000` | `titles/hamster-playground` |
 | [Human Fall Flat](https://openpak.org/titles) | `01000CA004DCA000` | `titles/human-fall-flat` |
 | [METAL GEAR SOLID: Peace Walker](https://openpak.org/titles) | `0100C6F01C4F8000` | `titles/metal-gear-solid-peace-walker` |
+| [Minecraft](https://openpak.org/titles#t-8) | `0100D71004694000` | `titles/minecraft-bedrock` |
 | [Monster Hunter Rise](https://openpak.org/titles) | `0100B04011742000` | `titles/monster-hunter-rise` |
 | [PlateUp!](https://openpak.org/titles#t-72373) | `01003F901A83E000` | `titles/plateup` |
 | [Pokémon Legends: Arceus](https://openpak.org/titles) | `01001F5010DFA000` | `titles/pokemon-legends-arceus` |

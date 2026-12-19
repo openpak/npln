@@ -12,6 +12,7 @@ import (
 	humanfallflat "github.com/openpak/npln/titles/human-fall-flat"
 	peacewalker "github.com/openpak/npln/titles/metal-gear-solid-peace-walker"
 	mhrise "github.com/openpak/npln/titles/monster-hunter-rise"
+	minecraftbedrock "github.com/openpak/npln/titles/minecraft-bedrock"
 	"github.com/openpak/npln/titles/plateup"
 	arceus "github.com/openpak/npln/titles/pokemon-legends-arceus"
 	scarletviolet "github.com/openpak/npln/titles/pokemon-scarlet-violet"
@@ -39,6 +40,7 @@ var All = map[string]host.Title{
 	scarletviolet.Title.Name:     scarletviolet.Title,
 	arceus.Title.Name:            arceus.Title,
 	mhrise.Title.Name:            mhrise.Title,
+	minecraftbedrock.Title.Name:  minecraftbedrock.Title,
 	bayonetta3.Title.Name:        bayonetta3.Title,
 	endlessocean.Title.Name:      endlessocean.Title,
 	peacewalker.Title.Name:       peacewalker.Title,
