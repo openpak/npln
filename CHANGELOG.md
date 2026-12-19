@@ -11,6 +11,12 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.20.0 — 2026-12-19
+
+- **Splatoon 3 OpenPak Rewards integration & GesoTown Gear Order API** (`titles/splatoon-3/`, openpak/prds#616):
+  - Emit OpenPak Rewards events for completed battles (`splatoon3_battles`), Salmon Run shifts (`splatoon3_coop_shifts`), 10x/100x/333x Splatfest battle wins (`splatoon3_special_fest_wins`), shared Battle Replays (`splatoon3_replays_shared`), plaza posts & lockers (`splatoon3_plaza_posts`), Fresh! votes (`splatoon3_ikasu_given`), and Murch/Spyke GesoTown pickups (`splatoon3_gesotown_pickups` on `users/<uid>/orders/order` deletion).
+  - Added `NX_INTERNAL_KEY`-protected `GET/PUT/DELETE /internal/v1/s3/gesotown/{pid}` on the internal health listener writing Splatoon 3 v11.3.0-verified `users/<uid>/orders/order` UGC documents (`HeadGear`/`ClothesGear`/`ShoesGear` with `GearId`, `MainSkill`, and top-level `Price >= 1`) for OpenSplat `/splatoon3` GesoTown and Rewards Gear Shop deliveries.
+
 ## v0.19.2 — 2026-12-19
 
 - **Splatoon 3 read-only leaderboards & global counters HTTP API** (`titles/splatoon-3/`, openpak/prds#614):

@@ -203,6 +203,7 @@ func (s *festStore) RecordMatch(festID, requestID string, verdict *commonpb.MapV
 			t.TeamMatches[ft]++
 		}
 	}
+	specialWinnerUIDs := map[string]bool{}
 	for _, winnerTeam := range winningTeamsFromResult(verdict.GetFields()["team_result"], *def, slotToFestTeam) {
 		t.TeamWins[winnerTeam]++
 		if evt := strings.TrimSpace(verdict.GetFields()["event_type"].GetStringValue()); evt != "" && evt != "0" && evt != "Normal" {
@@ -210,6 +211,7 @@ func (s *festStore) RecordMatch(festID, requestID string, verdict *commonpb.MapV
 			for uid, ft := range playerTeam {
 				if ft == winnerTeam {
 					winners = append(winners, uid)
+					specialWinnerUIDs[uid] = true
 				}
 			}
 			sort.Strings(winners)
@@ -228,7 +230,9 @@ func (s *festStore) RecordMatch(festID, requestID string, verdict *commonpb.MapV
 	t.SeenMatches[requestID] = true
 	t.UpdatedAt = time.Now().UTC()
 	var emitTargets []string
+	var specialTargets []string
 	seenBaas := map[string]bool{}
+	seenSpecialBaas := map[string]bool{}
 	for uid, ft := range playerTeam {
 		t.PlayerMatches[uid]++
 		if ft != "" {
@@ -246,6 +250,10 @@ func (s *festStore) RecordMatch(festID, requestID string, verdict *commonpb.MapV
 			if !seenBaas[baas] {
 				seenBaas[baas] = true
 				emitTargets = append(emitTargets, baas)
+			}
+			if specialWinnerUIDs[uid] && !seenSpecialBaas[baas] {
+				seenSpecialBaas[baas] = true
+				specialTargets = append(specialTargets, baas)
 			}
 		}
 	}
@@ -269,6 +277,9 @@ func (s *festStore) RecordMatch(festID, requestID string, verdict *commonpb.MapV
 			Player: who,
 			Delta:  1,
 		})
+	}
+	for _, baas := range specialTargets {
+		emitS3Reward(rewards, fmt.Sprintf("s3:fest:%s:%s:special:%s", festID, baas, requestID), "splatoon3_special_fest_wins", baas)
 	}
 }
 

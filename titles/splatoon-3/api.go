@@ -51,6 +51,9 @@ func routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /internal/v1/events", festAdminAuth(upsertEvent))
 	mux.HandleFunc("DELETE /internal/v1/events/{kind}/{id}", festAdminAuth(deleteEvent))
 	mux.HandleFunc("GET /internal/v1/events/{kind}/{id}/participants", festAdminAuth(eventParticipants))
+	mux.HandleFunc("GET /internal/v1/s3/gesotown/{pid}", gesoTownAuth(getGesoTown))
+	mux.HandleFunc("PUT /internal/v1/s3/gesotown/{pid}", gesoTownAuth(putGesoTown))
+	mux.HandleFunc("DELETE /internal/v1/s3/gesotown/{pid}", gesoTownAuth(deleteGesoTown))
 }
 
 var ruleNames = map[int32]string{0: "turf_war", 1: "splat_zones", 2: "tower_control", 3: "rainmaker", 4: "clam_blitz"}

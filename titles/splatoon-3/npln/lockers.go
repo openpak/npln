@@ -163,6 +163,9 @@ func (p *plazaIndex) register(ctx context.Context, rawName, defaultKind, tweetID
 	if err != nil {
 		return status.Error(codes.Internal, "plaza index not saved")
 	}
+	if baas := resolveBaasFromCtx(ctx); baas != "" {
+		emitS3Reward(s3Rewards, "s3:plaza:"+baas+":"+path, "splatoon3_plaza_posts", baas)
+	}
 	return nil
 }
 
@@ -234,6 +237,9 @@ func (p *plazaIndex) ikasu(ctx context.Context, rawName string) error {
 			p.ugc.save()
 		}
 		p.ugc.mu.Unlock()
+		if baas := resolveBaasFromCtx(ctx); baas != "" {
+			emitS3Reward(s3Rewards, "s3:ikasu:"+baas+":"+path, "splatoon3_ikasu_given", baas)
+		}
 		return nil
 	}
 	p.mu.Unlock()

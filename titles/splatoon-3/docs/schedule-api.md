@@ -75,3 +75,11 @@ Empty arrays when no scores or counters are recorded yet.
 When `NPLN_FEST_ADMIN_KEY` is set, the same internal listener also serves (authenticated via `X-Internal-Key`; `404` when unset):
 - Splatfests: `POST /internal/v1/fests/validate`, `PUT /internal/v1/fests`, `DELETE /internal/v1/fests/{id}`, `GET /internal/v1/fests/{id}/participants` ([splatfest.md](splatfest.md)).
 - Live events: `POST /internal/v1/events/validate`, `PUT /internal/v1/events`, `DELETE /internal/v1/events/{kind}/{id}`, `GET /internal/v1/events/{kind}/{id}/participants` (`Cache-Control: no-store`). See [events.md](events.md).
+
+## Internal GesoTown gear order endpoints (`NX_INTERNAL_KEY`)
+
+Authenticated via `X-Internal-Key` matching `NX_INTERNAL_KEY` (or `NPLN_FEST_ADMIN_KEY`), `Cache-Control: no-store`, used by OpenSplat's `/splatoon3` GesoTown & Rewards Gear Shop:
+
+- `GET /internal/v1/s3/gesotown/{pid}` — returns `{"pid", "uid", "order": {"gear_kind", "gear_id", "main_skill", "price", "source", "label", "ordered_at"} | null}`.
+- `PUT /internal/v1/s3/gesotown/{pid}` — validates and writes `users/<uid>/orders/order` in `Ugcstore` (`gear_kind` 0=Head, 1=Clothes, 2=Shoes; `price >= 1`) so the player can pick it up from Murch or Spyke in-game.
+- `DELETE /internal/v1/s3/gesotown/{pid}` — cancels any pending GesoTown order for that player.

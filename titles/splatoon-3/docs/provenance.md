@@ -400,3 +400,10 @@ verified directly against the Splatoon 3 v11.3.0 executable (G):
 - **`nn.npln.globalcounter.v1.GlobalCounterService`** (`GetSeason` returning `Season` fields `1..9`).
 - **Matchmaking configs and capacities** (G): 8-player VS (`regular_match_config`, `bankara_match_*`, `x_match_*`, `fest_match_*`, `league_match_*`), 4-player Salmon Run (`coop_{regular,private,bigrun,team_contest}_config`), 10-player Private Battle (`private_match_config`), 2/4/8-player room joins (`join_room_{2,4,8}_no_referee_config`), and 2-player Tableturf (`minigame_config`), with multi-user party tickets (up to 4 room members) and Referee team assignment (4v4 standard, 2/4/2 Tricolor, all-`team1` Co-op).
 - **UUID-keyed plaza collections** (G): `services/toyohr/interfaces/canola/{picturePosts,deckPosts}/` and `services/toyohr/interfaces/locker/{lockerPosts,photoPosts}/`.
+- **GesoTown (Murch / Spyke) gear orders and Lobby Terminal rewards** (G, `main` NSO `0x32ad3c8..0x32ad878`, `0x32b2714`, `0x32b2ae4`, `0x14e1630..0x14e16b8`):
+  - Pending GesoTown orders live at UGC path `users/<uid>/orders/order` (no `services/` prefix).
+  - The client checks top-level map fields `"HeadGear"` (kind 0), `"ClothesGear"` (kind 1), or `"ShoesGear"` (kind 2), each containing integer fields `"GearId"` and `"MainSkill"`, plus top-level integer `"Price"`.
+  - `"Price"` is compared against `0` (`cmp w0, #0; cset w8, gt` at `0x32ad860..0x32ad868`): `Price <= 0` is treated as no pending order, so OpenPak Rewards deliveries use `Price = 1`.
+  - `"MainSkill"` is mapped against the 27-entry table initialized at `0x14e1630..0x14e16b8`: `-1` (none), `0..13` (standard abilities, including `13` = Intensify Action), `100..111` (main-only abilities, including `104` = Ninja Squid, `109` = Stealth Jump).
+  - On pickup or cancellation, the game deletes `users/<uid>/orders/order` via `Ugcstore/CommitDocuments` (`DeleteDocument` with `Precondition.UpdateTime` matching the fetched document's `UpdateTime`).
+  - Lobby Terminal gift rewards query `users/<uid>/rewards` and delete `users/<uid>/rewards/<id>`, reading integer field `"RewardId"`.

@@ -145,10 +145,12 @@ func (r *replayServer) RegisterDocument(ctx context.Context, req *toyohrpb.Repla
 
 	code := replayCodeForPath(path)
 	now := time.Now().UTC()
+	isNew := false
 	r.mu.Lock()
 	r.initLocked()
 	rec, exists := r.data.Codes[code]
 	if !exists || rec.Path != path {
+		isNew = true
 		rec = replayRec{Path: path, Owner: uid, CreatedAt: now}
 		r.data.Codes[code] = rec
 		if err := r.saveLocked(); err != nil {
@@ -157,6 +159,11 @@ func (r *replayServer) RegisterDocument(ctx context.Context, req *toyohrpb.Repla
 		}
 	}
 	r.mu.Unlock()
+	if isNew {
+		if baas := resolveBaasFromCtx(ctx); baas != "" {
+			emitS3Reward(s3Rewards, "s3:replay:"+baas+":"+code, "splatoon3_replays_shared", baas)
+		}
+	}
 
 	tenant := tenantFromCtx(ctx)
 	log.Printf("[Replay] RegisterDocument %s -> %s", docKind(path), code)

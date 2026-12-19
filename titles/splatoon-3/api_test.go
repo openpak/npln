@@ -234,3 +234,52 @@ func TestLeaderboardsJSON(t *testing.T) {
 		t.Fatalf("unexpected global_counters: %+v", out.GlobalCounters)
 	}
 }
+
+func TestGesoTownAPI(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("NPLN_UGC_FILE", filepath.Join(dir, "ugcstore.pb"))
+	t.Setenv("NX_INTERNAL_KEY", "s3-internal-secret")
+	t.Setenv("NPLN_FEST_ADMIN_KEY", "")
+
+	// Mock nx-baas identity server so PID -> BAAS -> UID resolves cleanly.
+	baasSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Internal-Key") != "s3-internal-secret" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"pid":          1800055501,
+			"baas_user_id": "fedcba9876543210",
+		})
+	}))
+	defer baasSrv.Close()
+	t.Setenv("NX_INTERNAL_URL", baasSrv.URL)
+
+	mux := http.NewServeMux()
+	routes(mux)
+	call := func(method, path, key, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if key != "" {
+			req.Header.Set("X-Internal-Key", key)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if rec := call("GET", "/internal/v1/s3/gesotown/1800055501", "", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("missing key: got %d want 401", rec.Code)
+	}
+	if rec := call("GET", "/internal/v1/s3/gesotown/1800055501", "s3-internal-secret", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"order":null`) {
+		t.Fatalf("initial GET: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call("PUT", "/internal/v1/s3/gesotown/1800055501", "s3-internal-secret", `{"gear_kind":1,"gear_id":5010,"main_skill":104,"price":1,"source":"rewards","label":"Forge Inkling Parka (Ninja Squid)"}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"gear_id":5010`) {
+		t.Fatalf("PUT order: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call("GET", "/internal/v1/s3/gesotown/1800055501", "s3-internal-secret", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"main_skill":104`) {
+		t.Fatalf("GET after PUT: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call("DELETE", "/internal/v1/s3/gesotown/1800055501", "s3-internal-secret", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"order":null`) {
+		t.Fatalf("DELETE order: %d %s", rec.Code, rec.Body.String())
+	}
+}

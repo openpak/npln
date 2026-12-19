@@ -613,6 +613,18 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 	for uri := range consumed {
 		delete(u.uploads, uri)
 	}
+	orderPath := gesoTownOrderPath(uid)
+	if prev := old[orderPath]; prev != nil && next[orderPath] == nil {
+		ver := "picked"
+		if ut := prev.GetUpdateTime(); ut != nil && ut.IsValid() {
+			ver = ut.AsTime().UTC().Format(time.RFC3339Nano)
+		} else if ct := prev.GetCreateTime(); ct != nil && ct.IsValid() {
+			ver = ct.AsTime().UTC().Format(time.RFC3339Nano)
+		}
+		if baas := resolveBaasFromCtx(ctx); baas != "" {
+			emitS3Reward(s3Rewards, "s3:gesotown:"+baas+":"+ver, "splatoon3_gesotown_pickups", baas)
+		}
+	}
 	log.Printf("[Ugc] CommitDocuments %s", strings.Join(kinds, ", "))
 	return resp, nil
 }

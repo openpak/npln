@@ -169,7 +169,11 @@ func (f Friend) UserID() string   { return userID(f.BaasUserID) }
 // (already proven here from our own bearer).
 func adapterIdentity(q map[string]any) (*Account, error) {
 	body, _ := json.Marshal(q)
-	req, err := http.NewRequest(http.MethodPost, adapterURL+"/internal/switch/identity", bytes.NewReader(body))
+	base := adapterURL
+	if base == "http://127.0.0.1:20070" {
+		base = envOr("NX_INTERNAL_URL", base)
+	}
+	req, err := http.NewRequest(http.MethodPost, base+"/internal/switch/identity", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -544,8 +548,9 @@ func NewServer(creds credentials.TransportCredentials, rot *atomic.Pointer[rotat
 		// An online session (3 minutes together in a room or pool) is a Turf Session for rewards.
 		Rewards: s3Rewards, RewardsMetric: "turf_sessions.s3",
 		OnRefereeVerdict: func(_ string, reqID string, v *commonpb.MapValue) {
-			Fests.RecordMatch(v.GetFields()["fest_id"].GetStringValue(), reqID, v, s3Rewards, stardew.BaasOf)
-			Events.RecordVerdict(reqID, v, s3Rewards, stardew.BaasOf)
+			Fests.RecordMatch(v.GetFields()["fest_id"].GetStringValue(), reqID, v, s3Rewards, resolveBaasForUID)
+			Events.RecordVerdict(reqID, v, s3Rewards, resolveBaasForUID)
+			recordBattleVerdictRewards(reqID, v, s3Rewards, resolveBaasForUID)
 			Leaderboards.RecordVerdict(v)
 			GlobalCounters.RecordVerdict(v)
 		},
