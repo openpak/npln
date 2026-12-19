@@ -367,6 +367,12 @@ func (c *cloudSave) DeleteSaveRecord(ctx context.Context, req *toyohrpb.DeleteSa
 	}
 	saves.mu.Lock()
 	defer saves.mu.Unlock()
+	if db := saves.pg(); db != nil {
+		if _, err := db.DeleteKeys("cloudsave", []string{uid}); err != nil {
+			log.Printf("[CloudSave] delete postgres: %s", redact.Err(err))
+			return nil, status.Error(codes.Internal, "save record not deleted")
+		}
+	}
 	p, err := saves.path(uid)
 	if err != nil {
 		return nil, err

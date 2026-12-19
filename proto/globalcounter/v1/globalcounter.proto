@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package nn.npln.globalcounter.v1;
+
+import "proto/globalcounter/v1/resources.proto";
+
+option go_package = "github.com/openpak/npln/proto/globalcounter/v1;globalcounter";
+
+message GetSeasonRequest {
+  string name = 1;
+}
+
+service GlobalCounterService {
+  rpc GetSeason ( GetSeasonRequest ) returns ( Season );
+}

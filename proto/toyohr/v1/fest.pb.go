@@ -317,6 +317,102 @@ func (x *GetFestDecryptionKeyRequest) GetShowAllKeys() bool {
 	return false
 }
 
+type SelectFestBreakingNewsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Parent        string                 `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
+	Region        string                 `protobuf:"bytes,2,opt,name=region,proto3" json:"region,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SelectFestBreakingNewsRequest) Reset() {
+	*x = SelectFestBreakingNewsRequest{}
+	mi := &file_proto_toyohr_v1_fest_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SelectFestBreakingNewsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SelectFestBreakingNewsRequest) ProtoMessage() {}
+
+func (x *SelectFestBreakingNewsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_fest_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SelectFestBreakingNewsRequest.ProtoReflect.Descriptor instead.
+func (*SelectFestBreakingNewsRequest) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_fest_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *SelectFestBreakingNewsRequest) GetParent() string {
+	if x != nil {
+		return x.Parent
+	}
+	return ""
+}
+
+func (x *SelectFestBreakingNewsRequest) GetRegion() string {
+	if x != nil {
+		return x.Region
+	}
+	return ""
+}
+
+type SelectFestBreakingNewsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	BreakingNews  []*FestBreakingNews    `protobuf:"bytes,1,rep,name=breaking_news,json=breakingNews,proto3" json:"breaking_news,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SelectFestBreakingNewsResponse) Reset() {
+	*x = SelectFestBreakingNewsResponse{}
+	mi := &file_proto_toyohr_v1_fest_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SelectFestBreakingNewsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SelectFestBreakingNewsResponse) ProtoMessage() {}
+
+func (x *SelectFestBreakingNewsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_fest_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SelectFestBreakingNewsResponse.ProtoReflect.Descriptor instead.
+func (*SelectFestBreakingNewsResponse) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_fest_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SelectFestBreakingNewsResponse) GetBreakingNews() []*FestBreakingNews {
+	if x != nil {
+		return x.BreakingNews
+	}
+	return nil
+}
+
 var File_proto_toyohr_v1_fest_proto protoreflect.FileDescriptor
 
 const file_proto_toyohr_v1_fest_proto_rawDesc = "" +
@@ -338,13 +434,19 @@ const file_proto_toyohr_v1_fest_proto_rawDesc = "" +
 	"\bschedule\x18\x01 \x01(\v2\x1f.nn.npln.toyohr.v1.FestScheduleR\bschedule\"U\n" +
 	"\x1bGetFestDecryptionKeyRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\"\n" +
-	"\rshow_all_keys\x18\x02 \x01(\bR\vshowAllKeys2\xf9\x03\n" +
+	"\rshow_all_keys\x18\x02 \x01(\bR\vshowAllKeys\"O\n" +
+	"\x1dSelectFestBreakingNewsRequest\x12\x16\n" +
+	"\x06parent\x18\x01 \x01(\tR\x06parent\x12\x16\n" +
+	"\x06region\x18\x02 \x01(\tR\x06region\"j\n" +
+	"\x1eSelectFestBreakingNewsResponse\x12H\n" +
+	"\rbreaking_news\x18\x01 \x03(\v2#.nn.npln.toyohr.v1.FestBreakingNewsR\fbreakingNews2\xf8\x04\n" +
 	"\vFestService\x12Z\n" +
 	"\x0fCreateFestEntry\x12).nn.npln.toyohr.v1.CreateFestEntryRequest\x1a\x1c.nn.npln.toyohr.v1.FestEntry\x12T\n" +
 	"\fGetFestEntry\x12&.nn.npln.toyohr.v1.GetFestEntryRequest\x1a\x1c.nn.npln.toyohr.v1.FestEntry\x12W\n" +
 	"\rGetFestResult\x12'.nn.npln.toyohr.v1.GetFestResultRequest\x1a\x1d.nn.npln.toyohr.v1.FestResult\x12q\n" +
 	"\x12SelectFestSchedule\x12,.nn.npln.toyohr.v1.SelectFestScheduleRequest\x1a-.nn.npln.toyohr.v1.SelectFestScheduleResponse\x12l\n" +
-	"\x14GetFestDecryptionKey\x12..nn.npln.toyohr.v1.GetFestDecryptionKeyRequest\x1a$.nn.npln.toyohr.v1.FestDecryptionKeyB0Z.github.com/openpak/npln/proto/toyohr/v1;toyohrb\x06proto3"
+	"\x14GetFestDecryptionKey\x12..nn.npln.toyohr.v1.GetFestDecryptionKeyRequest\x1a$.nn.npln.toyohr.v1.FestDecryptionKey\x12}\n" +
+	"\x16SelectFestBreakingNews\x120.nn.npln.toyohr.v1.SelectFestBreakingNewsRequest\x1a1.nn.npln.toyohr.v1.SelectFestBreakingNewsResponseB0Z.github.com/openpak/npln/proto/toyohr/v1;toyohrb\x06proto3"
 
 var (
 	file_proto_toyohr_v1_fest_proto_rawDescOnce sync.Once
@@ -358,37 +460,43 @@ func file_proto_toyohr_v1_fest_proto_rawDescGZIP() []byte {
 	return file_proto_toyohr_v1_fest_proto_rawDescData
 }
 
-var file_proto_toyohr_v1_fest_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_proto_toyohr_v1_fest_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_proto_toyohr_v1_fest_proto_goTypes = []any{
-	(*CreateFestEntryRequest)(nil),      // 0: nn.npln.toyohr.v1.CreateFestEntryRequest
-	(*GetFestEntryRequest)(nil),         // 1: nn.npln.toyohr.v1.GetFestEntryRequest
-	(*GetFestResultRequest)(nil),        // 2: nn.npln.toyohr.v1.GetFestResultRequest
-	(*SelectFestScheduleRequest)(nil),   // 3: nn.npln.toyohr.v1.SelectFestScheduleRequest
-	(*SelectFestScheduleResponse)(nil),  // 4: nn.npln.toyohr.v1.SelectFestScheduleResponse
-	(*GetFestDecryptionKeyRequest)(nil), // 5: nn.npln.toyohr.v1.GetFestDecryptionKeyRequest
-	(*FestEntry)(nil),                   // 6: nn.npln.toyohr.v1.FestEntry
-	(*FestSchedule)(nil),                // 7: nn.npln.toyohr.v1.FestSchedule
-	(*FestResult)(nil),                  // 8: nn.npln.toyohr.v1.FestResult
-	(*FestDecryptionKey)(nil),           // 9: nn.npln.toyohr.v1.FestDecryptionKey
+	(*CreateFestEntryRequest)(nil),         // 0: nn.npln.toyohr.v1.CreateFestEntryRequest
+	(*GetFestEntryRequest)(nil),            // 1: nn.npln.toyohr.v1.GetFestEntryRequest
+	(*GetFestResultRequest)(nil),           // 2: nn.npln.toyohr.v1.GetFestResultRequest
+	(*SelectFestScheduleRequest)(nil),      // 3: nn.npln.toyohr.v1.SelectFestScheduleRequest
+	(*SelectFestScheduleResponse)(nil),     // 4: nn.npln.toyohr.v1.SelectFestScheduleResponse
+	(*GetFestDecryptionKeyRequest)(nil),    // 5: nn.npln.toyohr.v1.GetFestDecryptionKeyRequest
+	(*SelectFestBreakingNewsRequest)(nil),  // 6: nn.npln.toyohr.v1.SelectFestBreakingNewsRequest
+	(*SelectFestBreakingNewsResponse)(nil), // 7: nn.npln.toyohr.v1.SelectFestBreakingNewsResponse
+	(*FestEntry)(nil),                      // 8: nn.npln.toyohr.v1.FestEntry
+	(*FestSchedule)(nil),                   // 9: nn.npln.toyohr.v1.FestSchedule
+	(*FestBreakingNews)(nil),               // 10: nn.npln.toyohr.v1.FestBreakingNews
+	(*FestResult)(nil),                     // 11: nn.npln.toyohr.v1.FestResult
+	(*FestDecryptionKey)(nil),              // 12: nn.npln.toyohr.v1.FestDecryptionKey
 }
 var file_proto_toyohr_v1_fest_proto_depIdxs = []int32{
-	6, // 0: nn.npln.toyohr.v1.CreateFestEntryRequest.fest_entry:type_name -> nn.npln.toyohr.v1.FestEntry
-	7, // 1: nn.npln.toyohr.v1.SelectFestScheduleResponse.schedule:type_name -> nn.npln.toyohr.v1.FestSchedule
-	0, // 2: nn.npln.toyohr.v1.FestService.CreateFestEntry:input_type -> nn.npln.toyohr.v1.CreateFestEntryRequest
-	1, // 3: nn.npln.toyohr.v1.FestService.GetFestEntry:input_type -> nn.npln.toyohr.v1.GetFestEntryRequest
-	2, // 4: nn.npln.toyohr.v1.FestService.GetFestResult:input_type -> nn.npln.toyohr.v1.GetFestResultRequest
-	3, // 5: nn.npln.toyohr.v1.FestService.SelectFestSchedule:input_type -> nn.npln.toyohr.v1.SelectFestScheduleRequest
-	5, // 6: nn.npln.toyohr.v1.FestService.GetFestDecryptionKey:input_type -> nn.npln.toyohr.v1.GetFestDecryptionKeyRequest
-	6, // 7: nn.npln.toyohr.v1.FestService.CreateFestEntry:output_type -> nn.npln.toyohr.v1.FestEntry
-	6, // 8: nn.npln.toyohr.v1.FestService.GetFestEntry:output_type -> nn.npln.toyohr.v1.FestEntry
-	8, // 9: nn.npln.toyohr.v1.FestService.GetFestResult:output_type -> nn.npln.toyohr.v1.FestResult
-	4, // 10: nn.npln.toyohr.v1.FestService.SelectFestSchedule:output_type -> nn.npln.toyohr.v1.SelectFestScheduleResponse
-	9, // 11: nn.npln.toyohr.v1.FestService.GetFestDecryptionKey:output_type -> nn.npln.toyohr.v1.FestDecryptionKey
-	7, // [7:12] is the sub-list for method output_type
-	2, // [2:7] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	8,  // 0: nn.npln.toyohr.v1.CreateFestEntryRequest.fest_entry:type_name -> nn.npln.toyohr.v1.FestEntry
+	9,  // 1: nn.npln.toyohr.v1.SelectFestScheduleResponse.schedule:type_name -> nn.npln.toyohr.v1.FestSchedule
+	10, // 2: nn.npln.toyohr.v1.SelectFestBreakingNewsResponse.breaking_news:type_name -> nn.npln.toyohr.v1.FestBreakingNews
+	0,  // 3: nn.npln.toyohr.v1.FestService.CreateFestEntry:input_type -> nn.npln.toyohr.v1.CreateFestEntryRequest
+	1,  // 4: nn.npln.toyohr.v1.FestService.GetFestEntry:input_type -> nn.npln.toyohr.v1.GetFestEntryRequest
+	2,  // 5: nn.npln.toyohr.v1.FestService.GetFestResult:input_type -> nn.npln.toyohr.v1.GetFestResultRequest
+	3,  // 6: nn.npln.toyohr.v1.FestService.SelectFestSchedule:input_type -> nn.npln.toyohr.v1.SelectFestScheduleRequest
+	5,  // 7: nn.npln.toyohr.v1.FestService.GetFestDecryptionKey:input_type -> nn.npln.toyohr.v1.GetFestDecryptionKeyRequest
+	6,  // 8: nn.npln.toyohr.v1.FestService.SelectFestBreakingNews:input_type -> nn.npln.toyohr.v1.SelectFestBreakingNewsRequest
+	8,  // 9: nn.npln.toyohr.v1.FestService.CreateFestEntry:output_type -> nn.npln.toyohr.v1.FestEntry
+	8,  // 10: nn.npln.toyohr.v1.FestService.GetFestEntry:output_type -> nn.npln.toyohr.v1.FestEntry
+	11, // 11: nn.npln.toyohr.v1.FestService.GetFestResult:output_type -> nn.npln.toyohr.v1.FestResult
+	4,  // 12: nn.npln.toyohr.v1.FestService.SelectFestSchedule:output_type -> nn.npln.toyohr.v1.SelectFestScheduleResponse
+	12, // 13: nn.npln.toyohr.v1.FestService.GetFestDecryptionKey:output_type -> nn.npln.toyohr.v1.FestDecryptionKey
+	7,  // 14: nn.npln.toyohr.v1.FestService.SelectFestBreakingNews:output_type -> nn.npln.toyohr.v1.SelectFestBreakingNewsResponse
+	9,  // [9:15] is the sub-list for method output_type
+	3,  // [3:9] is the sub-list for method input_type
+	3,  // [3:3] is the sub-list for extension type_name
+	3,  // [3:3] is the sub-list for extension extendee
+	0,  // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_proto_toyohr_v1_fest_proto_init() }
@@ -403,7 +511,7 @@ func file_proto_toyohr_v1_fest_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_toyohr_v1_fest_proto_rawDesc), len(file_proto_toyohr_v1_fest_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

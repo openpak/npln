@@ -38,6 +38,16 @@ message GetFestDecryptionKeyRequest {
   bool show_all_keys = 2;
 }
 
+message SelectFestBreakingNewsRequest {
+  string parent = 1;
+
+  string region = 2;
+}
+
+message SelectFestBreakingNewsResponse {
+  repeated FestBreakingNews breaking_news = 1;
+}
+
 service FestService {
   rpc CreateFestEntry ( CreateFestEntryRequest ) returns ( FestEntry );
 
@@ -48,4 +58,6 @@ service FestService {
   rpc SelectFestSchedule ( SelectFestScheduleRequest ) returns ( SelectFestScheduleResponse );
 
   rpc GetFestDecryptionKey ( GetFestDecryptionKeyRequest ) returns ( FestDecryptionKey );
+
+  rpc SelectFestBreakingNews ( SelectFestBreakingNewsRequest ) returns ( SelectFestBreakingNewsResponse );
 }

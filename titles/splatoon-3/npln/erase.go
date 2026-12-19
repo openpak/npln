@@ -29,6 +29,16 @@ var coopScenarios struct {
 	list []*coopScenarioServer
 }
 
+var replayServers struct {
+	sync.Mutex
+	list []*replayServer
+}
+
+var plazaIndexes struct {
+	sync.Mutex
+	list []*plazaIndex
+}
+
 func pathHasUser(path string, set map[string]bool) bool {
 	seg := strings.Split(path, "/")
 	for i := 0; i+1 < len(seg); i++ {
@@ -55,7 +65,19 @@ func eraseUsers(_ context.Context, uids []string) (int, error) {
 		}
 		delete(live.attrs, u)
 	}
+	notifyPresenceWatchersLocked()
 	live.Unlock()
+
+	userDir.Lock()
+	for u := range set {
+		if rec, ok := userDir.byUID[u]; ok {
+			delete(userDir.byUID, u)
+			delete(userDir.byPID, rec.PID)
+			delete(userDir.byBaas, rec.BaasUserID)
+			delete(userDir.byShort, rec.ShortID)
+		}
+	}
+	userDir.Unlock()
 
 	// Cloud save: the Postgres row and the legacy file (a file left behind would be imported again).
 	if db := blob.Default(); db != nil {
@@ -109,6 +131,40 @@ func eraseUsers(_ context.Context, uids []string) (int, error) {
 		if serr != nil {
 			return n, serr
 		}
+	}
+
+	replayServers.Lock()
+	repList := append([]*replayServer(nil), replayServers.list...)
+	replayServers.Unlock()
+	for _, rep := range repList {
+		rc, rerr := rep.eraseUsers(set)
+		n += rc
+		if rerr != nil {
+			return n, rerr
+		}
+	}
+
+	plazaIndexes.Lock()
+	piList := append([]*plazaIndex(nil), plazaIndexes.list...)
+	plazaIndexes.Unlock()
+	for _, pi := range piList {
+		pc, perr := pi.eraseUsers(set)
+		n += pc
+		if perr != nil {
+			return n, perr
+		}
+	}
+
+	if lc, lerr := Leaderboards.eraseUsers(set); lerr != nil {
+		return n + lc, lerr
+	} else {
+		n += lc
+	}
+
+	if gc, gerr := GlobalCounters.eraseUsers(set); gerr != nil {
+		return n + gc, gerr
+	} else {
+		n += gc
 	}
 
 	// User documents (…/users/<uid>/…). The store has no owner field; the path is the owner.
@@ -175,6 +231,20 @@ func (u *ugcStore) eraseUsers(set map[string]bool) int {
 	for key, upload := range u.uploads {
 		if set[upload.owner] {
 			delete(u.uploads, key)
+		}
+	}
+	for key, dl := range u.downloads {
+		if pathHasUser(dl.path, set) || set[pictureOwner(u.docs[pictureOwnerPrefix+dl.path])] {
+			delete(u.downloads, key)
+		}
+	}
+	for key, d := range u.docs {
+		if strings.HasPrefix(key, aliasPrefix) {
+			f := d.GetFields().GetFields()
+			if set[f["owner"].GetStringValue()] || pathHasUser(f["doc"].GetStringValue(), set) {
+				delete(u.docs, key)
+				n++
+			}
 		}
 	}
 	for key, d := range u.docs {

@@ -50,9 +50,10 @@ type ugcStore struct {
 	file string
 	db   *blob.Store // Postgres when NPLN_DATABASE_URL is set, else the file
 
-	mu      sync.Mutex
-	uploads map[string]*pendingUpload
-	docs    map[string]*ugcpb.Document // path relative to …/documents/ -> document (Name holds that path)
+	mu        sync.Mutex
+	uploads   map[string]*pendingUpload
+	downloads map[string]*pendingDownload
+	docs      map[string]*ugcpb.Document // path relative to …/documents/ -> document (Name holds that path)
 }
 
 func ugcFile() string {
@@ -156,10 +157,12 @@ func named(d *ugcpb.Document, prefix, path string) *ugcpb.Document {
 	return c
 }
 
-// docKind is a document path for the log, with user ids replaced.
+// docKind is a document path for the log, with user ids and UUIDs replaced.
 func docKind(path string) string {
-	if strings.HasPrefix(path, pictureCollection) {
-		return pictureCollection + "<post>"
+	for _, col := range []string{pictureCollection, deckCollection, lockerCollection, lockerPhotoCollection} {
+		if strings.HasPrefix(path, col) {
+			return col + "<post>"
+		}
 	}
 	seg := strings.Split(path, "/")
 	out := []string{}
@@ -174,6 +177,23 @@ func docKind(path string) string {
 		k = k[:120]
 	}
 	return k
+}
+
+func isInternalUGCPath(path string) bool {
+	return strings.HasPrefix(path, "\x00")
+}
+
+func (u *ugcStore) docOwnerLocked(path string) string {
+	if d := u.docs[pictureOwnerPrefix+path]; d != nil {
+		return pictureOwner(d)
+	}
+	seg := strings.Split(path, "/")
+	for i := 0; i+1 < len(seg); i++ {
+		if seg[i] == "users" && strings.HasPrefix(seg[i+1], "u-") {
+			return seg[i+1]
+		}
+	}
+	return ""
 }
 
 // getDocument is raw (rawunary.go): a stored document is one message, a missing one NOT_FOUND.
@@ -200,7 +220,7 @@ func (u *ugcStore) getDocument(_ any, ss grpc.ServerStream) error {
 		return notFound("Document", path)
 	}
 	log.Printf("[Ugc] GetDocument %s -> found", docKind(path))
-	return ss.SendMsg(named(d, prefix, path))
+	return ss.SendMsg(applyReadMask(named(d, prefix, path), req.GetReadMask()))
 }
 
 func (u *ugcStore) BulkGetDocuments(req *ugcpb.BulkGetDocumentsRequest, stream grpc.ServerStreamingServer[ugcpb.BulkGetDocumentsResponse]) error {
@@ -218,7 +238,7 @@ func (u *ugcStore) BulkGetDocuments(req *ugcpb.BulkGetDocumentsRequest, stream g
 		u.mu.Unlock()
 		r := &ugcpb.BulkGetDocumentsResponse{ReadTime: now}
 		if d != nil {
-			r.Result = &ugcpb.BulkGetDocumentsResponse_Found{Found: named(d, prefix, path)}
+			r.Result = &ugcpb.BulkGetDocumentsResponse_Found{Found: applyReadMask(named(d, prefix, path), req.GetReadMask())}
 		} else {
 			r.Result = &ugcpb.BulkGetDocumentsResponse_Missing{Missing: n}
 		}
@@ -229,21 +249,147 @@ func (u *ugcStore) BulkGetDocuments(req *ugcpb.BulkGetDocumentsRequest, stream g
 	return nil
 }
 
-// RunQuery: ponytail — no query is evaluated yet; every query answers "nothing", one response
-// carrying only read_time, which is how an empty result looks on the wire.
+// RunQuery evaluates a Firestore-shaped StructuredQuery over all non-internal stored documents.
+// When zero documents match, it sends one response carrying only read_time (observed wire shape).
 func (u *ugcStore) RunQuery(req *ugcpb.RunQueryRequest, stream grpc.ServerStreamingServer[ugcpb.RunQueryResponse]) error {
-	parent := req.GetParent()
-	if i := strings.Index(parent, ugcDocsPart); i >= 0 {
-		parent = parent[i+len(ugcDocsPart):]
-	} else {
-		parent = ""
+	if callerUID(stream.Context()) == "" {
+		return status.Error(codes.Unauthenticated, "no bearer token for this call")
+	}
+	rawParent := strings.TrimRight(req.GetParent(), "/")
+	prefix := Tenant + ugcDocsPart
+	parent := ""
+	if i := strings.Index(rawParent, "/documents"); i >= 0 {
+		prefix = rawParent[:i] + ugcDocsPart
+		parent = strings.TrimPrefix(rawParent[i+len("/documents"):], "/")
+	}
+	q := req.GetStructuredQuery()
+	var docs []*ugcpb.Document
+	var skipped int32
+	if q != nil {
+		u.mu.Lock()
+		all := make([]queryDoc, 0, len(u.docs))
+		for p, d := range u.docs {
+			if isInternalUGCPath(p) {
+				continue
+			}
+			all = append(all, queryDoc{path: p, fields: d.GetFields(), doc: named(d, prefix, p)})
+		}
+		u.mu.Unlock()
+		docs, skipped = evalStructuredQuery(q, parent, all, ugcMaxQueryResults)
 	}
 	var colls []string
-	for _, f := range req.GetStructuredQuery().GetFrom() {
+	for _, f := range q.GetFrom() {
 		colls = append(colls, f.GetCollectionId())
 	}
-	log.Printf("[Ugc] RunQuery %s %v -> empty", docKind(parent), colls)
-	return stream.Send(&ugcpb.RunQueryResponse{ReadTime: timestamppb.Now()})
+	log.Printf("[Ugc] RunQuery %s %v -> %d", docKind(parent), colls, len(docs))
+	now := timestamppb.Now()
+	if len(docs) == 0 {
+		return stream.Send(&ugcpb.RunQueryResponse{ReadTime: now, SkippedResults: skipped})
+	}
+	for i, d := range docs {
+		r := &ugcpb.RunQueryResponse{Document: d, ReadTime: now}
+		if i == 0 {
+			r.SkippedResults = skipped
+		}
+		if err := stream.Send(r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (u *ugcStore) CreateDocumentShortAlias(ctx context.Context, req *ugcpb.CreateDocumentShortAliasRequest) (*ugcpb.DocumentShortAlias, error) {
+	uid := callerUID(ctx)
+	if uid == "" {
+		return nil, status.Error(codes.Unauthenticated, "no bearer token for this call")
+	}
+	prefix, path, err := splitDoc(req.GetDocumentShortAlias().GetDocument())
+	if err != nil {
+		return nil, err
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.docs[path] == nil {
+		return nil, notFound("Document", path)
+	}
+	owner := u.docOwnerLocked(path)
+	if !mayWrite(uid, path) || (owner != "" && owner != uid) {
+		return nil, status.Error(codes.PermissionDenied, "only the document owner may create an alias")
+	}
+	code := scenarioCodeForPath("alias:" + path)
+	key := aliasPrefix + code
+	parent := strings.TrimRight(req.GetParent(), "/")
+	if parent == "" {
+		parent = strings.TrimSuffix(prefix, ugcDocsPart)
+	}
+	aliasName := parent + "/documentShortAliases/" + code
+	scope := req.GetDocumentShortAlias().GetScope()
+	u.docs[key] = &ugcpb.Document{
+		Name: key,
+		Fields: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"name":  sv(aliasName),
+			"doc":   sv(path),
+			"scope": sv(scope),
+			"owner": sv(uid),
+		}},
+	}
+	u.save()
+	return &ugcpb.DocumentShortAlias{Name: aliasName, Document: prefix + path, Scope: scope}, nil
+}
+
+func (u *ugcStore) resolveShortAlias(ctx context.Context, name string) (*ugcpb.DocumentShortAlias, bool) {
+	code := strings.ToUpper(strings.TrimSpace(lastSeg(name)))
+	if code == "" {
+		return nil, false
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	d := u.docs[aliasPrefix+code]
+	if d == nil {
+		return nil, false
+	}
+	f := d.GetFields().GetFields()
+	path := f["doc"].GetStringValue()
+	if path == "" || u.docs[path] == nil {
+		return nil, false
+	}
+	prefix := tenantFromCtx(ctx) + ugcDocsPart
+	if strings.HasPrefix(name, "tenants/current/") {
+		prefix = "tenants/current" + ugcDocsPart
+	}
+	return &ugcpb.DocumentShortAlias{
+		Name:     f["name"].GetStringValue(),
+		Document: prefix + path,
+		Scope:    f["scope"].GetStringValue(),
+	}, true
+}
+
+func (u *ugcStore) GetDocumentShortAlias(ctx context.Context, req *ugcpb.GetDocumentShortAliasRequest) (*ugcpb.DocumentShortAlias, error) {
+	if callerUID(ctx) == "" {
+		return nil, status.Error(codes.Unauthenticated, "no bearer token for this call")
+	}
+	if a, ok := u.resolveShortAlias(ctx, req.GetName()); ok {
+		return a, nil
+	}
+	return nil, notFound("DocumentShortAlias", req.GetName())
+}
+
+func (u *ugcStore) BulkGetDocumentShortAliases(ctx context.Context, req *ugcpb.BulkGetDocumentShortAliasesRequest) (*ugcpb.BulkGetDocumentShortAliasesResponse, error) {
+	if callerUID(ctx) == "" {
+		return nil, status.Error(codes.Unauthenticated, "no bearer token for this call")
+	}
+	if len(req.GetRequests()) > ugcMaxQueryResults {
+		return nil, status.Errorf(codes.InvalidArgument, "at most %d aliases", ugcMaxQueryResults)
+	}
+	out := &ugcpb.BulkGetDocumentShortAliasesResponse{}
+	for _, r := range req.GetRequests() {
+		res := &ugcpb.BulkGetDocumentShortAliasesResult{Result: &ugcpb.BulkGetDocumentShortAliasesResult_Missing{Missing: r.GetName()}}
+		if a, ok := u.resolveShortAlias(ctx, r.GetName()); ok {
+			res.Result = &ugcpb.BulkGetDocumentShortAliasesResult_Found{Found: a}
+		}
+		out.Results = append(out.Results, res)
+	}
+	return out, nil
 }
 
 func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumentsRequest) (*ugcpb.CommitDocumentsResponse, error) {

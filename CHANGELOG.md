@@ -11,6 +11,18 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.19.0 — 2026-12-19
+
+- **Splatoon 3 full v11.3.0 NPLN feature parity** (`proto/`, `titles/splatoon-3/`, `titles/stardew-valley/npln/`, openpak/prds#614):
+  - **Matchmaking & Referee fixes**: set exact capacities for all Splatoon 3 matchmaking configs (8-player Regular/Anarchy/X/Splatfest/Challenge — fixing the prior 4-player default cap — 4-player Salmon Run Co-op, 10-player Private Battle, 2/4/8-player room joins, and 2-player Tableturf), added multi-user party matchmaking tickets (1–4 members sharing an active room placed atomically), scoped pools by Splatoon 3 queue discriminators (`game_mode`, `game_rule`, `fest_region`, `shift_id`, `league_part_id`), and added Tricolor Turf War (2/4/2 across `team1`/`team2`/`team3`) and Co-op (all `team1`) Referee team assignment.
+  - **Battle Replays (`nn.npln.toyohr.v1.Replay`)**: persistent `RegisterDocument` (deterministic 16-char `R...` codes), `ResolveReplayCode` (hyphen-tolerant with Nintendo-shaped `notFound`), and `FulfillReservations`.
+  - **Plaza Locker & Canola**: replaced empty stubs with a persistent `plazaIndex` backing `Locker` (`lockerPosts`, `photoPosts`) and `Canola` (`picturePosts`, `deckPosts`), friend-prioritized `SelectDocuments`, creator ownership across all four UUID-keyed plaza collections, and deduplicated `IkasuDocument` ("Fresh!") votes mirrored onto live UGC documents.
+  - **GameRecord**: completed all 11 RPCs — Anarchy (`Area`/`Lift`/`Goal`/`Clam`) and X Power (`XPowerArea`/`XPowerLift`/`XPowerGoal`/`XPowerClam`) initialization, `CreateBankaraChallenge`, `CreateFestPowerMeasurement`, `PrepareBankaraPowerMeasurement`, `PrepareLeaguePowerMeasurement`, `PrepareWeaponPowerMeasurement`, `ResetUdemae`, and `PrepareTag`.
+  - **Splatfest Breaking News (`FestService/SelectFestBreakingNews`)**: persist special battle wins (`10x`/`100x`/`333x`) from Splatfest Referee verdicts and serve them to the lobby/plaza.
+  - **Leaderboards & Global Counters**: added persistent `nn.npln.leaderboard.v1.LeaderboardService` (`BrowseLeaderboard` Top/Range/Around with tied ranks, `RetrieveQuantileScores`) and `nn.npln.globalcounter.v1.GlobalCounterService` (`GetSeason` for Big Run Golden Egg totals and unique holders), fed automatically from Referee verdicts.
+  - **UGC Store & Attachment Downloads**: full Firestore `StructuredQuery` evaluation in `RunQuery`, `IssueAttachmentUri` & `BulkIssueAttachmentUri` backed by `GET /_openpak/s3/dl/{token}` on the health listener (paired with `nx-share` v0.1.6+), `CreateDocumentShortAlias` / `GetDocumentShortAlias` / `BulkGetDocumentShortAliases`, and `ReadMask` filtering.
+  - **Auth, Screening, Presence & CloudSave**: added `Auth/CreateUser`, `Auth/RefreshAnonymousUserToken`, `auth.v1.UserService` (`GetUser`, `QueryUserExternalIds`, `QueryUserShortIds`), `UserScreening/CreateReport` & `SelectSnapshot`, `ugcstore.v1.Screening`, immediate friend-presence push notifications in `SubscribePresences`, Postgres deletion in `CloudSave/DeleteSaveRecord`, and full account erasure across all new stores.
+
 ## v0.18.18 — 2026-12-18
 
 - **Preserve Gamesync `docs/__gs/*` room fields across partial client writes** (`titles/stardew-valley/npln/`, openpak/prds#610):

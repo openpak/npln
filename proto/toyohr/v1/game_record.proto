@@ -4,7 +4,21 @@ package nn.npln.toyohr.v1;
 
 import "proto/common/value.proto";
 
+import "proto/toyohr/v1/resources.proto";
+
 option go_package = "github.com/openpak/npln/proto/toyohr/v1;toyohr";
+
+message CreateBankaraChallengeRequest {
+  string parent = 1;
+
+  BankaraChallenge bankara_challenge = 2;
+}
+
+message CreateFestPowerMeasurementRequest {
+  string parent = 1;
+
+  FestPowerMeasurement fest_power_measurement = 2;
+}
 
 message InitializeAttributesRequest {
   message InitialVs {
@@ -120,12 +134,86 @@ message SelectTagsRequest {
 
 message SelectTagsResponse {}
 
+message PrepareTagRequest {
+  string tenant = 1;
+
+  repeated string users = 2;
+}
+
+message PrepareTagResponse {
+  Tag tag = 1;
+}
+
+message PrepareBankaraPowerMeasurementRequest {
+  string parent = 1;
+
+  string tag = 2;
+
+  int32 rule = 3;
+}
+
+message PrepareBankaraPowerMeasurementResponse {
+  BankaraPowerMeasurement measurement = 1;
+}
+
+message PrepareLeaguePowerMeasurementRequest {
+  string parent = 1;
+
+  string tag = 2;
+
+  int32 rule = 3;
+
+  string league_schedule = 4;
+}
+
+message PrepareLeaguePowerMeasurementResponse {
+  LeaguePowerMeasurement measurement = 1;
+}
+
+message ResetUdemaeRequest {
+  string user = 1;
+
+  int32 season_id = 2;
+}
+
+message ResetUdemaeResponse {
+  int32 udemae = 1;
+
+  nn.npln.common.MapValue attributes = 2;
+
+  string document = 3;
+}
+
+message PrepareWeaponPowerMeasurementRequest {
+  string user = 1;
+
+  int32 weapon_id = 2;
+}
+
+message PrepareWeaponPowerMeasurementResponse {
+  WeaponPowerMeasurement measurement = 1;
+}
+
 service GameRecord {
+  rpc CreateBankaraChallenge ( CreateBankaraChallengeRequest ) returns ( BankaraChallenge );
+
   rpc InitializeAttributes ( InitializeAttributesRequest ) returns ( InitializeAttributesResponse );
 
+  rpc CreateFestPowerMeasurement ( CreateFestPowerMeasurementRequest ) returns ( FestPowerMeasurement );
+
   rpc InitializeTag ( InitializeTagRequest ) returns ( InitializeTagResponse );
+
+  rpc PrepareTag ( PrepareTagRequest ) returns ( PrepareTagResponse );
 
   rpc GetTag ( GetTagRequest ) returns ( GetTagResponse );
 
   rpc SelectTags ( SelectTagsRequest ) returns ( SelectTagsResponse );
+
+  rpc PrepareBankaraPowerMeasurement ( PrepareBankaraPowerMeasurementRequest ) returns ( PrepareBankaraPowerMeasurementResponse );
+
+  rpc PrepareLeaguePowerMeasurement ( PrepareLeaguePowerMeasurementRequest ) returns ( PrepareLeaguePowerMeasurementResponse );
+
+  rpc ResetUdemae ( ResetUdemaeRequest ) returns ( ResetUdemaeResponse );
+
+  rpc PrepareWeaponPowerMeasurement ( PrepareWeaponPowerMeasurementRequest ) returns ( PrepareWeaponPowerMeasurementResponse );
 }

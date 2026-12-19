@@ -201,6 +201,9 @@ func msgType(b *toyohrpb.MessageBody) string {
 
 type userScreening struct {
 	toyohrpb.UnimplementedUserScreeningServer
+	ugc     *ugcStore
+	mu      sync.Mutex
+	reports []*toyohrpb.Report
 }
 
 // getViolation: a player with no violation gets NOT_FOUND, after the headers (rawunary.go). The

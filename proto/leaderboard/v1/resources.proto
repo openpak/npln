@@ -1,0 +1,73 @@
+syntax = "proto3";
+
+package nn.npln.leaderboard.v1;
+
+import "google/protobuf/timestamp.proto";
+
+import "proto/common/value.proto";
+
+option go_package = "github.com/openpak/npln/proto/leaderboard/v1;leaderboard";
+
+message Holder {
+  string name = 1;
+
+  string user = 2;
+
+  int64 short_id = 3;
+
+  string nickname = 4;
+
+  string field_5 = 5;
+
+  nn.npln.common.MapValue attributes = 6;
+
+  nn.npln.common.MapValue field_7 = 7;
+
+  nn.npln.common.MapValue field_8 = 8;
+}
+
+message RankScore {
+  string name = 1;
+
+  repeated Holder holders = 2;
+
+  string chart = 3;
+
+  string season = 4;
+
+  google.protobuf.Timestamp update_time = 5;
+
+  int64 score = 6;
+
+  google.protobuf.Timestamp create_time = 7;
+
+  google.protobuf.Timestamp record_time = 8;
+
+  int64 rank = 9;
+
+  int64 tied_rank = 10;
+
+  int64 total_count = 11;
+
+  int64 field_12 = 12;
+}
+
+message QuantileScore {
+  string name = 1;
+
+  double quantile = 2;
+
+  int64 score = 3;
+
+  google.protobuf.Timestamp update_time = 4;
+}
+
+message BrowseCondition {
+  int32 limit = 1;
+
+  int32 offset = 2;
+
+  string holder = 3;
+
+  string page_token = 4;
+}

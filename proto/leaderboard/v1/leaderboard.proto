@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package nn.npln.leaderboard.v1;
+
+import "proto/leaderboard/v1/resources.proto";
+
+option go_package = "github.com/openpak/npln/proto/leaderboard/v1;leaderboard";
+
+message BrowseLeaderboardRequest {
+  string name = 1;
+
+  BrowseCondition around = 3;
+
+  BrowseCondition range = 4;
+
+  BrowseCondition top = 5;
+}
+
+message BrowseLeaderboardResponse {
+  repeated RankScore rank_scores = 1;
+}
+
+message RetrieveQuantileScoresRequest {
+  string name = 1;
+
+  repeated QuantileScore quantiles = 2;
+}
+
+message RetrieveQuantileScoresResponse {
+  repeated QuantileScore quantile_scores = 1;
+}
+
+service LeaderboardService {
+  rpc BrowseLeaderboard ( BrowseLeaderboardRequest ) returns ( BrowseLeaderboardResponse );
+
+  rpc RetrieveQuantileScores ( RetrieveQuantileScoresRequest ) returns ( RetrieveQuantileScoresResponse );
+}

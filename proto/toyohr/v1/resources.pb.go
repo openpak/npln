@@ -1936,6 +1936,614 @@ func (x *FestSchedule) GetAttributes() *common.MapValue {
 	return nil
 }
 
+type ReplayCode struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Document      string                 `protobuf:"bytes,2,opt,name=document,proto3" json:"document,omitempty"`
+	Timestamp     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReplayCode) Reset() {
+	*x = ReplayCode{}
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReplayCode) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReplayCode) ProtoMessage() {}
+
+func (x *ReplayCode) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReplayCode.ProtoReflect.Descriptor instead.
+func (*ReplayCode) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_resources_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ReplayCode) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ReplayCode) GetDocument() string {
+	if x != nil {
+		return x.Document
+	}
+	return ""
+}
+
+func (x *ReplayCode) GetTimestamp() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Timestamp
+	}
+	return nil
+}
+
+type BankaraChallenge struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Fields        *common.MapValue       `protobuf:"bytes,2,opt,name=fields,proto3" json:"fields,omitempty"`
+	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	Document      string                 `protobuf:"bytes,5,opt,name=document,proto3" json:"document,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BankaraChallenge) Reset() {
+	*x = BankaraChallenge{}
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BankaraChallenge) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BankaraChallenge) ProtoMessage() {}
+
+func (x *BankaraChallenge) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BankaraChallenge.ProtoReflect.Descriptor instead.
+func (*BankaraChallenge) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_resources_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *BankaraChallenge) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *BankaraChallenge) GetFields() *common.MapValue {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+func (x *BankaraChallenge) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *BankaraChallenge) GetUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdateTime
+	}
+	return nil
+}
+
+func (x *BankaraChallenge) GetDocument() string {
+	if x != nil {
+		return x.Document
+	}
+	return ""
+}
+
+type FestPowerMeasurement struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Fields        *common.MapValue       `protobuf:"bytes,2,opt,name=fields,proto3" json:"fields,omitempty"`
+	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	Document      string                 `protobuf:"bytes,5,opt,name=document,proto3" json:"document,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FestPowerMeasurement) Reset() {
+	*x = FestPowerMeasurement{}
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FestPowerMeasurement) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FestPowerMeasurement) ProtoMessage() {}
+
+func (x *FestPowerMeasurement) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FestPowerMeasurement.ProtoReflect.Descriptor instead.
+func (*FestPowerMeasurement) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_resources_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *FestPowerMeasurement) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *FestPowerMeasurement) GetFields() *common.MapValue {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+func (x *FestPowerMeasurement) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *FestPowerMeasurement) GetUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdateTime
+	}
+	return nil
+}
+
+func (x *FestPowerMeasurement) GetDocument() string {
+	if x != nil {
+		return x.Document
+	}
+	return ""
+}
+
+type BankaraPowerMeasurement struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Fields        *common.MapValue       `protobuf:"bytes,2,opt,name=fields,proto3" json:"fields,omitempty"`
+	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	Document      string                 `protobuf:"bytes,5,opt,name=document,proto3" json:"document,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BankaraPowerMeasurement) Reset() {
+	*x = BankaraPowerMeasurement{}
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BankaraPowerMeasurement) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BankaraPowerMeasurement) ProtoMessage() {}
+
+func (x *BankaraPowerMeasurement) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BankaraPowerMeasurement.ProtoReflect.Descriptor instead.
+func (*BankaraPowerMeasurement) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_resources_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *BankaraPowerMeasurement) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *BankaraPowerMeasurement) GetFields() *common.MapValue {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+func (x *BankaraPowerMeasurement) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *BankaraPowerMeasurement) GetUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdateTime
+	}
+	return nil
+}
+
+func (x *BankaraPowerMeasurement) GetDocument() string {
+	if x != nil {
+		return x.Document
+	}
+	return ""
+}
+
+type LeaguePowerMeasurement struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Fields        *common.MapValue       `protobuf:"bytes,2,opt,name=fields,proto3" json:"fields,omitempty"`
+	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	Document      string                 `protobuf:"bytes,5,opt,name=document,proto3" json:"document,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LeaguePowerMeasurement) Reset() {
+	*x = LeaguePowerMeasurement{}
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LeaguePowerMeasurement) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LeaguePowerMeasurement) ProtoMessage() {}
+
+func (x *LeaguePowerMeasurement) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LeaguePowerMeasurement.ProtoReflect.Descriptor instead.
+func (*LeaguePowerMeasurement) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_resources_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *LeaguePowerMeasurement) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *LeaguePowerMeasurement) GetFields() *common.MapValue {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+func (x *LeaguePowerMeasurement) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *LeaguePowerMeasurement) GetUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdateTime
+	}
+	return nil
+}
+
+func (x *LeaguePowerMeasurement) GetDocument() string {
+	if x != nil {
+		return x.Document
+	}
+	return ""
+}
+
+type WeaponPowerMeasurement struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Fields        *common.MapValue       `protobuf:"bytes,2,opt,name=fields,proto3" json:"fields,omitempty"`
+	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	Document      string                 `protobuf:"bytes,5,opt,name=document,proto3" json:"document,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WeaponPowerMeasurement) Reset() {
+	*x = WeaponPowerMeasurement{}
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WeaponPowerMeasurement) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WeaponPowerMeasurement) ProtoMessage() {}
+
+func (x *WeaponPowerMeasurement) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WeaponPowerMeasurement.ProtoReflect.Descriptor instead.
+func (*WeaponPowerMeasurement) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_resources_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *WeaponPowerMeasurement) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *WeaponPowerMeasurement) GetFields() *common.MapValue {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+func (x *WeaponPowerMeasurement) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *WeaponPowerMeasurement) GetUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdateTime
+	}
+	return nil
+}
+
+func (x *WeaponPowerMeasurement) GetDocument() string {
+	if x != nil {
+		return x.Document
+	}
+	return ""
+}
+
+type Tag struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Name           string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Users          []string               `protobuf:"bytes,2,rep,name=users,proto3" json:"users,omitempty"`
+	LeagueSchedule string                 `protobuf:"bytes,3,opt,name=league_schedule,json=leagueSchedule,proto3" json:"league_schedule,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *Tag) Reset() {
+	*x = Tag{}
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Tag) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Tag) ProtoMessage() {}
+
+func (x *Tag) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Tag.ProtoReflect.Descriptor instead.
+func (*Tag) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_resources_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *Tag) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Tag) GetUsers() []string {
+	if x != nil {
+		return x.Users
+	}
+	return nil
+}
+
+func (x *Tag) GetLeagueSchedule() string {
+	if x != nil {
+		return x.LeagueSchedule
+	}
+	return ""
+}
+
+type FestBreakingNews struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Field_2       []string               `protobuf:"bytes,2,rep,name=field_2,json=field2,proto3" json:"field_2,omitempty"`
+	Field_3       []string               `protobuf:"bytes,3,rep,name=field_3,json=field3,proto3" json:"field_3,omitempty"`
+	Field_4       string                 `protobuf:"bytes,4,opt,name=field_4,json=field4,proto3" json:"field_4,omitempty"`
+	Field_5       string                 `protobuf:"bytes,5,opt,name=field_5,json=field5,proto3" json:"field_5,omitempty"`
+	Field_6       *common.MapValue       `protobuf:"bytes,6,opt,name=field_6,json=field6,proto3" json:"field_6,omitempty"`
+	Field_7       *common.MapValue       `protobuf:"bytes,7,opt,name=field_7,json=field7,proto3" json:"field_7,omitempty"`
+	Field_8       *common.MapValue       `protobuf:"bytes,8,opt,name=field_8,json=field8,proto3" json:"field_8,omitempty"`
+	Field_9       *common.MapValue       `protobuf:"bytes,9,opt,name=field_9,json=field9,proto3" json:"field_9,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FestBreakingNews) Reset() {
+	*x = FestBreakingNews{}
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FestBreakingNews) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FestBreakingNews) ProtoMessage() {}
+
+func (x *FestBreakingNews) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FestBreakingNews.ProtoReflect.Descriptor instead.
+func (*FestBreakingNews) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_resources_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *FestBreakingNews) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *FestBreakingNews) GetField_2() []string {
+	if x != nil {
+		return x.Field_2
+	}
+	return nil
+}
+
+func (x *FestBreakingNews) GetField_3() []string {
+	if x != nil {
+		return x.Field_3
+	}
+	return nil
+}
+
+func (x *FestBreakingNews) GetField_4() string {
+	if x != nil {
+		return x.Field_4
+	}
+	return ""
+}
+
+func (x *FestBreakingNews) GetField_5() string {
+	if x != nil {
+		return x.Field_5
+	}
+	return ""
+}
+
+func (x *FestBreakingNews) GetField_6() *common.MapValue {
+	if x != nil {
+		return x.Field_6
+	}
+	return nil
+}
+
+func (x *FestBreakingNews) GetField_7() *common.MapValue {
+	if x != nil {
+		return x.Field_7
+	}
+	return nil
+}
+
+func (x *FestBreakingNews) GetField_8() *common.MapValue {
+	if x != nil {
+		return x.Field_8
+	}
+	return nil
+}
+
+func (x *FestBreakingNews) GetField_9() *common.MapValue {
+	if x != nil {
+		return x.Field_9
+	}
+	return nil
+}
+
 type CoopSchedule_Normal struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Stage         int32                  `protobuf:"varint,1,opt,name=stage,proto3" json:"stage,omitempty"`
@@ -1951,7 +2559,7 @@ type CoopSchedule_Normal struct {
 
 func (x *CoopSchedule_Normal) Reset() {
 	*x = CoopSchedule_Normal{}
-	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[26]
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1963,7 +2571,7 @@ func (x *CoopSchedule_Normal) String() string {
 func (*CoopSchedule_Normal) ProtoMessage() {}
 
 func (x *CoopSchedule_Normal) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[26]
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2045,7 +2653,7 @@ type CoopSchedule_BigRun struct {
 
 func (x *CoopSchedule_BigRun) Reset() {
 	*x = CoopSchedule_BigRun{}
-	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[27]
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2057,7 +2665,7 @@ func (x *CoopSchedule_BigRun) String() string {
 func (*CoopSchedule_BigRun) ProtoMessage() {}
 
 func (x *CoopSchedule_BigRun) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[27]
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2152,7 +2760,7 @@ type CoopSchedule_TeamContest struct {
 
 func (x *CoopSchedule_TeamContest) Reset() {
 	*x = CoopSchedule_TeamContest{}
-	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[28]
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2164,7 +2772,7 @@ func (x *CoopSchedule_TeamContest) String() string {
 func (*CoopSchedule_TeamContest) ProtoMessage() {}
 
 func (x *CoopSchedule_TeamContest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[28]
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2247,7 +2855,7 @@ type LeagueSchedule_Slot struct {
 
 func (x *LeagueSchedule_Slot) Reset() {
 	*x = LeagueSchedule_Slot{}
-	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[29]
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2259,7 +2867,7 @@ func (x *LeagueSchedule_Slot) String() string {
 func (*LeagueSchedule_Slot) ProtoMessage() {}
 
 func (x *LeagueSchedule_Slot) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[29]
+	mi := &file_proto_toyohr_v1_resources_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2531,7 +3139,66 @@ const file_proto_toyohr_v1_resources_proto_rawDesc = "" +
 	"attributes\x1ag\n" +
 	"\x15FestPublishmentsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x128\n" +
-	"\x05value\x18\x02 \x01(\v2\".nn.npln.toyohr.v1.FestPublishmentR\x05value:\x028\x01B0Z.github.com/openpak/npln/proto/toyohr/v1;toyohrb\x06proto3"
+	"\x05value\x18\x02 \x01(\v2\".nn.npln.toyohr.v1.FestPublishmentR\x05value:\x028\x01\"v\n" +
+	"\n" +
+	"ReplayCode\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
+	"\bdocument\x18\x02 \x01(\tR\bdocument\x128\n" +
+	"\ttimestamp\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\"\xee\x01\n" +
+	"\x10BankaraChallenge\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x120\n" +
+	"\x06fields\x18\x02 \x01(\v2\x18.nn.npln.common.MapValueR\x06fields\x12;\n" +
+	"\vcreate_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x12;\n" +
+	"\vupdate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTime\x12\x1a\n" +
+	"\bdocument\x18\x05 \x01(\tR\bdocument\"\xf2\x01\n" +
+	"\x14FestPowerMeasurement\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x120\n" +
+	"\x06fields\x18\x02 \x01(\v2\x18.nn.npln.common.MapValueR\x06fields\x12;\n" +
+	"\vcreate_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x12;\n" +
+	"\vupdate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTime\x12\x1a\n" +
+	"\bdocument\x18\x05 \x01(\tR\bdocument\"\xf5\x01\n" +
+	"\x17BankaraPowerMeasurement\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x120\n" +
+	"\x06fields\x18\x02 \x01(\v2\x18.nn.npln.common.MapValueR\x06fields\x12;\n" +
+	"\vcreate_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x12;\n" +
+	"\vupdate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTime\x12\x1a\n" +
+	"\bdocument\x18\x05 \x01(\tR\bdocument\"\xf4\x01\n" +
+	"\x16LeaguePowerMeasurement\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x120\n" +
+	"\x06fields\x18\x02 \x01(\v2\x18.nn.npln.common.MapValueR\x06fields\x12;\n" +
+	"\vcreate_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x12;\n" +
+	"\vupdate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTime\x12\x1a\n" +
+	"\bdocument\x18\x05 \x01(\tR\bdocument\"\xf4\x01\n" +
+	"\x16WeaponPowerMeasurement\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x120\n" +
+	"\x06fields\x18\x02 \x01(\v2\x18.nn.npln.common.MapValueR\x06fields\x12;\n" +
+	"\vcreate_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x12;\n" +
+	"\vupdate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTime\x12\x1a\n" +
+	"\bdocument\x18\x05 \x01(\tR\bdocument\"X\n" +
+	"\x03Tag\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05users\x18\x02 \x03(\tR\x05users\x12'\n" +
+	"\x0fleague_schedule\x18\x03 \x01(\tR\x0eleagueSchedule\"\xd6\x02\n" +
+	"\x10FestBreakingNews\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x17\n" +
+	"\afield_2\x18\x02 \x03(\tR\x06field2\x12\x17\n" +
+	"\afield_3\x18\x03 \x03(\tR\x06field3\x12\x17\n" +
+	"\afield_4\x18\x04 \x01(\tR\x06field4\x12\x17\n" +
+	"\afield_5\x18\x05 \x01(\tR\x06field5\x121\n" +
+	"\afield_6\x18\x06 \x01(\v2\x18.nn.npln.common.MapValueR\x06field6\x121\n" +
+	"\afield_7\x18\a \x01(\v2\x18.nn.npln.common.MapValueR\x06field7\x121\n" +
+	"\afield_8\x18\b \x01(\v2\x18.nn.npln.common.MapValueR\x06field8\x121\n" +
+	"\afield_9\x18\t \x01(\v2\x18.nn.npln.common.MapValueR\x06field9B0Z.github.com/openpak/npln/proto/toyohr/v1;toyohrb\x06proto3"
 
 var (
 	file_proto_toyohr_v1_resources_proto_rawDescOnce sync.Once
@@ -2545,7 +3212,7 @@ func file_proto_toyohr_v1_resources_proto_rawDescGZIP() []byte {
 	return file_proto_toyohr_v1_resources_proto_rawDescData
 }
 
-var file_proto_toyohr_v1_resources_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_proto_toyohr_v1_resources_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_proto_toyohr_v1_resources_proto_goTypes = []any{
 	(*RegularSettings)(nil),          // 0: nn.npln.toyohr.v1.RegularSettings
 	(*BankaraSettings)(nil),          // 1: nn.npln.toyohr.v1.BankaraSettings
@@ -2573,85 +3240,113 @@ var file_proto_toyohr_v1_resources_proto_goTypes = []any{
 	(*FestResult)(nil),               // 23: nn.npln.toyohr.v1.FestResult
 	(*FestTimetable)(nil),            // 24: nn.npln.toyohr.v1.FestTimetable
 	(*FestSchedule)(nil),             // 25: nn.npln.toyohr.v1.FestSchedule
-	(*CoopSchedule_Normal)(nil),      // 26: nn.npln.toyohr.v1.CoopSchedule.Normal
-	(*CoopSchedule_BigRun)(nil),      // 27: nn.npln.toyohr.v1.CoopSchedule.BigRun
-	(*CoopSchedule_TeamContest)(nil), // 28: nn.npln.toyohr.v1.CoopSchedule.TeamContest
-	(*LeagueSchedule_Slot)(nil),      // 29: nn.npln.toyohr.v1.LeagueSchedule.Slot
-	nil,                              // 30: nn.npln.toyohr.v1.FestSchedule.FestPublishmentsEntry
-	(*common.MapValue)(nil),          // 31: nn.npln.common.MapValue
-	(*timestamppb.Timestamp)(nil),    // 32: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),      // 33: google.protobuf.Duration
+	(*ReplayCode)(nil),               // 26: nn.npln.toyohr.v1.ReplayCode
+	(*BankaraChallenge)(nil),         // 27: nn.npln.toyohr.v1.BankaraChallenge
+	(*FestPowerMeasurement)(nil),     // 28: nn.npln.toyohr.v1.FestPowerMeasurement
+	(*BankaraPowerMeasurement)(nil),  // 29: nn.npln.toyohr.v1.BankaraPowerMeasurement
+	(*LeaguePowerMeasurement)(nil),   // 30: nn.npln.toyohr.v1.LeaguePowerMeasurement
+	(*WeaponPowerMeasurement)(nil),   // 31: nn.npln.toyohr.v1.WeaponPowerMeasurement
+	(*Tag)(nil),                      // 32: nn.npln.toyohr.v1.Tag
+	(*FestBreakingNews)(nil),         // 33: nn.npln.toyohr.v1.FestBreakingNews
+	(*CoopSchedule_Normal)(nil),      // 34: nn.npln.toyohr.v1.CoopSchedule.Normal
+	(*CoopSchedule_BigRun)(nil),      // 35: nn.npln.toyohr.v1.CoopSchedule.BigRun
+	(*CoopSchedule_TeamContest)(nil), // 36: nn.npln.toyohr.v1.CoopSchedule.TeamContest
+	(*LeagueSchedule_Slot)(nil),      // 37: nn.npln.toyohr.v1.LeagueSchedule.Slot
+	nil,                              // 38: nn.npln.toyohr.v1.FestSchedule.FestPublishmentsEntry
+	(*common.MapValue)(nil),          // 39: nn.npln.common.MapValue
+	(*timestamppb.Timestamp)(nil),    // 40: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),      // 41: google.protobuf.Duration
 }
 var file_proto_toyohr_v1_resources_proto_depIdxs = []int32{
-	31, // 0: nn.npln.toyohr.v1.RegularSettings.attributes:type_name -> nn.npln.common.MapValue
-	31, // 1: nn.npln.toyohr.v1.BankaraSettings.attributes:type_name -> nn.npln.common.MapValue
-	31, // 2: nn.npln.toyohr.v1.XSettings.attributes:type_name -> nn.npln.common.MapValue
-	31, // 3: nn.npln.toyohr.v1.LeagueSettings.field_4:type_name -> nn.npln.common.MapValue
-	31, // 4: nn.npln.toyohr.v1.LeagueSettings.field_5:type_name -> nn.npln.common.MapValue
-	32, // 5: nn.npln.toyohr.v1.VsSchedule.start_time:type_name -> google.protobuf.Timestamp
-	32, // 6: nn.npln.toyohr.v1.VsSchedule.end_time:type_name -> google.protobuf.Timestamp
+	39, // 0: nn.npln.toyohr.v1.RegularSettings.attributes:type_name -> nn.npln.common.MapValue
+	39, // 1: nn.npln.toyohr.v1.BankaraSettings.attributes:type_name -> nn.npln.common.MapValue
+	39, // 2: nn.npln.toyohr.v1.XSettings.attributes:type_name -> nn.npln.common.MapValue
+	39, // 3: nn.npln.toyohr.v1.LeagueSettings.field_4:type_name -> nn.npln.common.MapValue
+	39, // 4: nn.npln.toyohr.v1.LeagueSettings.field_5:type_name -> nn.npln.common.MapValue
+	40, // 5: nn.npln.toyohr.v1.VsSchedule.start_time:type_name -> google.protobuf.Timestamp
+	40, // 6: nn.npln.toyohr.v1.VsSchedule.end_time:type_name -> google.protobuf.Timestamp
 	0,  // 7: nn.npln.toyohr.v1.VsSchedule.regular_settings:type_name -> nn.npln.toyohr.v1.RegularSettings
 	1,  // 8: nn.npln.toyohr.v1.VsSchedule.bankara_settings:type_name -> nn.npln.toyohr.v1.BankaraSettings
 	2,  // 9: nn.npln.toyohr.v1.VsSchedule.x_settings:type_name -> nn.npln.toyohr.v1.XSettings
 	3,  // 10: nn.npln.toyohr.v1.VsSchedule.league_settings:type_name -> nn.npln.toyohr.v1.LeagueSettings
-	32, // 11: nn.npln.toyohr.v1.CoopSchedule.start_time:type_name -> google.protobuf.Timestamp
-	32, // 12: nn.npln.toyohr.v1.CoopSchedule.end_time:type_name -> google.protobuf.Timestamp
-	26, // 13: nn.npln.toyohr.v1.CoopSchedule.normal:type_name -> nn.npln.toyohr.v1.CoopSchedule.Normal
-	27, // 14: nn.npln.toyohr.v1.CoopSchedule.big_run:type_name -> nn.npln.toyohr.v1.CoopSchedule.BigRun
-	28, // 15: nn.npln.toyohr.v1.CoopSchedule.team_contest:type_name -> nn.npln.toyohr.v1.CoopSchedule.TeamContest
-	32, // 16: nn.npln.toyohr.v1.CoopSchedule.timestamp:type_name -> google.protobuf.Timestamp
-	32, // 17: nn.npln.toyohr.v1.SeasonSchedule.start_time:type_name -> google.protobuf.Timestamp
-	32, // 18: nn.npln.toyohr.v1.SeasonSchedule.end_time:type_name -> google.protobuf.Timestamp
-	31, // 19: nn.npln.toyohr.v1.SeasonSchedule.attributes:type_name -> nn.npln.common.MapValue
-	31, // 20: nn.npln.toyohr.v1.LeagueSchedule.attributes:type_name -> nn.npln.common.MapValue
-	32, // 21: nn.npln.toyohr.v1.LeagueSchedule.timestamp:type_name -> google.protobuf.Timestamp
-	29, // 22: nn.npln.toyohr.v1.LeagueSchedule.slots:type_name -> nn.npln.toyohr.v1.LeagueSchedule.Slot
-	32, // 23: nn.npln.toyohr.v1.LeagueSchedule.start_time:type_name -> google.protobuf.Timestamp
-	32, // 24: nn.npln.toyohr.v1.LeagueSchedule.end_time:type_name -> google.protobuf.Timestamp
-	32, // 25: nn.npln.toyohr.v1.VsParams.timestamp_1:type_name -> google.protobuf.Timestamp
-	32, // 26: nn.npln.toyohr.v1.VsParams.timestamp_2:type_name -> google.protobuf.Timestamp
-	31, // 27: nn.npln.toyohr.v1.VsParams.attributes:type_name -> nn.npln.common.MapValue
-	31, // 28: nn.npln.toyohr.v1.MessageBody.fields:type_name -> nn.npln.common.MapValue
+	40, // 11: nn.npln.toyohr.v1.CoopSchedule.start_time:type_name -> google.protobuf.Timestamp
+	40, // 12: nn.npln.toyohr.v1.CoopSchedule.end_time:type_name -> google.protobuf.Timestamp
+	34, // 13: nn.npln.toyohr.v1.CoopSchedule.normal:type_name -> nn.npln.toyohr.v1.CoopSchedule.Normal
+	35, // 14: nn.npln.toyohr.v1.CoopSchedule.big_run:type_name -> nn.npln.toyohr.v1.CoopSchedule.BigRun
+	36, // 15: nn.npln.toyohr.v1.CoopSchedule.team_contest:type_name -> nn.npln.toyohr.v1.CoopSchedule.TeamContest
+	40, // 16: nn.npln.toyohr.v1.CoopSchedule.timestamp:type_name -> google.protobuf.Timestamp
+	40, // 17: nn.npln.toyohr.v1.SeasonSchedule.start_time:type_name -> google.protobuf.Timestamp
+	40, // 18: nn.npln.toyohr.v1.SeasonSchedule.end_time:type_name -> google.protobuf.Timestamp
+	39, // 19: nn.npln.toyohr.v1.SeasonSchedule.attributes:type_name -> nn.npln.common.MapValue
+	39, // 20: nn.npln.toyohr.v1.LeagueSchedule.attributes:type_name -> nn.npln.common.MapValue
+	40, // 21: nn.npln.toyohr.v1.LeagueSchedule.timestamp:type_name -> google.protobuf.Timestamp
+	37, // 22: nn.npln.toyohr.v1.LeagueSchedule.slots:type_name -> nn.npln.toyohr.v1.LeagueSchedule.Slot
+	40, // 23: nn.npln.toyohr.v1.LeagueSchedule.start_time:type_name -> google.protobuf.Timestamp
+	40, // 24: nn.npln.toyohr.v1.LeagueSchedule.end_time:type_name -> google.protobuf.Timestamp
+	40, // 25: nn.npln.toyohr.v1.VsParams.timestamp_1:type_name -> google.protobuf.Timestamp
+	40, // 26: nn.npln.toyohr.v1.VsParams.timestamp_2:type_name -> google.protobuf.Timestamp
+	39, // 27: nn.npln.toyohr.v1.VsParams.attributes:type_name -> nn.npln.common.MapValue
+	39, // 28: nn.npln.toyohr.v1.MessageBody.fields:type_name -> nn.npln.common.MapValue
 	9,  // 29: nn.npln.toyohr.v1.ReceivedMessage.message_body:type_name -> nn.npln.toyohr.v1.MessageBody
-	32, // 30: nn.npln.toyohr.v1.ReceivedMessage.send_time:type_name -> google.protobuf.Timestamp
-	33, // 31: nn.npln.toyohr.v1.KeepAlive.idle_timeout:type_name -> google.protobuf.Duration
-	32, // 32: nn.npln.toyohr.v1.Report.create_time:type_name -> google.protobuf.Timestamp
-	31, // 33: nn.npln.toyohr.v1.Report.context:type_name -> nn.npln.common.MapValue
-	31, // 34: nn.npln.toyohr.v1.SaveRecord.save_data:type_name -> nn.npln.common.MapValue
-	32, // 35: nn.npln.toyohr.v1.SaveRecord.create_time:type_name -> google.protobuf.Timestamp
-	32, // 36: nn.npln.toyohr.v1.SaveRecord.update_time:type_name -> google.protobuf.Timestamp
-	32, // 37: nn.npln.toyohr.v1.FestPublishment.start_time:type_name -> google.protobuf.Timestamp
-	32, // 38: nn.npln.toyohr.v1.FestPublishment.end_time:type_name -> google.protobuf.Timestamp
+	40, // 30: nn.npln.toyohr.v1.ReceivedMessage.send_time:type_name -> google.protobuf.Timestamp
+	41, // 31: nn.npln.toyohr.v1.KeepAlive.idle_timeout:type_name -> google.protobuf.Duration
+	40, // 32: nn.npln.toyohr.v1.Report.create_time:type_name -> google.protobuf.Timestamp
+	39, // 33: nn.npln.toyohr.v1.Report.context:type_name -> nn.npln.common.MapValue
+	39, // 34: nn.npln.toyohr.v1.SaveRecord.save_data:type_name -> nn.npln.common.MapValue
+	40, // 35: nn.npln.toyohr.v1.SaveRecord.create_time:type_name -> google.protobuf.Timestamp
+	40, // 36: nn.npln.toyohr.v1.SaveRecord.update_time:type_name -> google.protobuf.Timestamp
+	40, // 37: nn.npln.toyohr.v1.FestPublishment.start_time:type_name -> google.protobuf.Timestamp
+	40, // 38: nn.npln.toyohr.v1.FestPublishment.end_time:type_name -> google.protobuf.Timestamp
 	18, // 39: nn.npln.toyohr.v1.YobisaiResult.team_ratios:type_name -> nn.npln.toyohr.v1.FestTeamRatio
 	18, // 40: nn.npln.toyohr.v1.HonsaiMidtermResult.team_ratios:type_name -> nn.npln.toyohr.v1.FestTeamRatio
 	18, // 41: nn.npln.toyohr.v1.HonsaiFinalResult.team_ratios1:type_name -> nn.npln.toyohr.v1.FestTeamRatio
 	18, // 42: nn.npln.toyohr.v1.HonsaiFinalResult.team_ratios2:type_name -> nn.npln.toyohr.v1.FestTeamRatio
 	18, // 43: nn.npln.toyohr.v1.HonsaiFinalResult.team_ratios3:type_name -> nn.npln.toyohr.v1.FestTeamRatio
 	17, // 44: nn.npln.toyohr.v1.OverallResult.points:type_name -> nn.npln.toyohr.v1.FestTeamPoint
-	31, // 45: nn.npln.toyohr.v1.OverallResult.weights:type_name -> nn.npln.common.MapValue
+	39, // 45: nn.npln.toyohr.v1.OverallResult.weights:type_name -> nn.npln.common.MapValue
 	19, // 46: nn.npln.toyohr.v1.FestResult.yobisai:type_name -> nn.npln.toyohr.v1.YobisaiResult
 	20, // 47: nn.npln.toyohr.v1.FestResult.honsai_midterm:type_name -> nn.npln.toyohr.v1.HonsaiMidtermResult
 	21, // 48: nn.npln.toyohr.v1.FestResult.honsai_final:type_name -> nn.npln.toyohr.v1.HonsaiFinalResult
 	22, // 49: nn.npln.toyohr.v1.FestResult.overall:type_name -> nn.npln.toyohr.v1.OverallResult
-	32, // 50: nn.npln.toyohr.v1.FestTimetable.open_time:type_name -> google.protobuf.Timestamp
-	32, // 51: nn.npln.toyohr.v1.FestTimetable.start_time:type_name -> google.protobuf.Timestamp
-	32, // 52: nn.npln.toyohr.v1.FestTimetable.mid_time:type_name -> google.protobuf.Timestamp
-	32, // 53: nn.npln.toyohr.v1.FestTimetable.end_time:type_name -> google.protobuf.Timestamp
-	32, // 54: nn.npln.toyohr.v1.FestTimetable.close_time:type_name -> google.protobuf.Timestamp
+	40, // 50: nn.npln.toyohr.v1.FestTimetable.open_time:type_name -> google.protobuf.Timestamp
+	40, // 51: nn.npln.toyohr.v1.FestTimetable.start_time:type_name -> google.protobuf.Timestamp
+	40, // 52: nn.npln.toyohr.v1.FestTimetable.mid_time:type_name -> google.protobuf.Timestamp
+	40, // 53: nn.npln.toyohr.v1.FestTimetable.end_time:type_name -> google.protobuf.Timestamp
+	40, // 54: nn.npln.toyohr.v1.FestTimetable.close_time:type_name -> google.protobuf.Timestamp
 	24, // 55: nn.npln.toyohr.v1.FestSchedule.timetable:type_name -> nn.npln.toyohr.v1.FestTimetable
-	30, // 56: nn.npln.toyohr.v1.FestSchedule.fest_publishments:type_name -> nn.npln.toyohr.v1.FestSchedule.FestPublishmentsEntry
-	31, // 57: nn.npln.toyohr.v1.FestSchedule.attributes:type_name -> nn.npln.common.MapValue
-	31, // 58: nn.npln.toyohr.v1.CoopSchedule.Normal.attributes:type_name -> nn.npln.common.MapValue
-	31, // 59: nn.npln.toyohr.v1.CoopSchedule.BigRun.attributes:type_name -> nn.npln.common.MapValue
-	31, // 60: nn.npln.toyohr.v1.CoopSchedule.TeamContest.attributes:type_name -> nn.npln.common.MapValue
-	32, // 61: nn.npln.toyohr.v1.LeagueSchedule.Slot.start_time:type_name -> google.protobuf.Timestamp
-	32, // 62: nn.npln.toyohr.v1.LeagueSchedule.Slot.end_time:type_name -> google.protobuf.Timestamp
-	16, // 63: nn.npln.toyohr.v1.FestSchedule.FestPublishmentsEntry.value:type_name -> nn.npln.toyohr.v1.FestPublishment
-	64, // [64:64] is the sub-list for method output_type
-	64, // [64:64] is the sub-list for method input_type
-	64, // [64:64] is the sub-list for extension type_name
-	64, // [64:64] is the sub-list for extension extendee
-	0,  // [0:64] is the sub-list for field type_name
+	38, // 56: nn.npln.toyohr.v1.FestSchedule.fest_publishments:type_name -> nn.npln.toyohr.v1.FestSchedule.FestPublishmentsEntry
+	39, // 57: nn.npln.toyohr.v1.FestSchedule.attributes:type_name -> nn.npln.common.MapValue
+	40, // 58: nn.npln.toyohr.v1.ReplayCode.timestamp:type_name -> google.protobuf.Timestamp
+	39, // 59: nn.npln.toyohr.v1.BankaraChallenge.fields:type_name -> nn.npln.common.MapValue
+	40, // 60: nn.npln.toyohr.v1.BankaraChallenge.create_time:type_name -> google.protobuf.Timestamp
+	40, // 61: nn.npln.toyohr.v1.BankaraChallenge.update_time:type_name -> google.protobuf.Timestamp
+	39, // 62: nn.npln.toyohr.v1.FestPowerMeasurement.fields:type_name -> nn.npln.common.MapValue
+	40, // 63: nn.npln.toyohr.v1.FestPowerMeasurement.create_time:type_name -> google.protobuf.Timestamp
+	40, // 64: nn.npln.toyohr.v1.FestPowerMeasurement.update_time:type_name -> google.protobuf.Timestamp
+	39, // 65: nn.npln.toyohr.v1.BankaraPowerMeasurement.fields:type_name -> nn.npln.common.MapValue
+	40, // 66: nn.npln.toyohr.v1.BankaraPowerMeasurement.create_time:type_name -> google.protobuf.Timestamp
+	40, // 67: nn.npln.toyohr.v1.BankaraPowerMeasurement.update_time:type_name -> google.protobuf.Timestamp
+	39, // 68: nn.npln.toyohr.v1.LeaguePowerMeasurement.fields:type_name -> nn.npln.common.MapValue
+	40, // 69: nn.npln.toyohr.v1.LeaguePowerMeasurement.create_time:type_name -> google.protobuf.Timestamp
+	40, // 70: nn.npln.toyohr.v1.LeaguePowerMeasurement.update_time:type_name -> google.protobuf.Timestamp
+	39, // 71: nn.npln.toyohr.v1.WeaponPowerMeasurement.fields:type_name -> nn.npln.common.MapValue
+	40, // 72: nn.npln.toyohr.v1.WeaponPowerMeasurement.create_time:type_name -> google.protobuf.Timestamp
+	40, // 73: nn.npln.toyohr.v1.WeaponPowerMeasurement.update_time:type_name -> google.protobuf.Timestamp
+	39, // 74: nn.npln.toyohr.v1.FestBreakingNews.field_6:type_name -> nn.npln.common.MapValue
+	39, // 75: nn.npln.toyohr.v1.FestBreakingNews.field_7:type_name -> nn.npln.common.MapValue
+	39, // 76: nn.npln.toyohr.v1.FestBreakingNews.field_8:type_name -> nn.npln.common.MapValue
+	39, // 77: nn.npln.toyohr.v1.FestBreakingNews.field_9:type_name -> nn.npln.common.MapValue
+	39, // 78: nn.npln.toyohr.v1.CoopSchedule.Normal.attributes:type_name -> nn.npln.common.MapValue
+	39, // 79: nn.npln.toyohr.v1.CoopSchedule.BigRun.attributes:type_name -> nn.npln.common.MapValue
+	39, // 80: nn.npln.toyohr.v1.CoopSchedule.TeamContest.attributes:type_name -> nn.npln.common.MapValue
+	40, // 81: nn.npln.toyohr.v1.LeagueSchedule.Slot.start_time:type_name -> google.protobuf.Timestamp
+	40, // 82: nn.npln.toyohr.v1.LeagueSchedule.Slot.end_time:type_name -> google.protobuf.Timestamp
+	16, // 83: nn.npln.toyohr.v1.FestSchedule.FestPublishmentsEntry.value:type_name -> nn.npln.toyohr.v1.FestPublishment
+	84, // [84:84] is the sub-list for method output_type
+	84, // [84:84] is the sub-list for method input_type
+	84, // [84:84] is the sub-list for extension type_name
+	84, // [84:84] is the sub-list for extension extendee
+	0,  // [0:84] is the sub-list for field type_name
 }
 
 func init() { file_proto_toyohr_v1_resources_proto_init() }
@@ -2665,7 +3360,7 @@ func file_proto_toyohr_v1_resources_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_toyohr_v1_resources_proto_rawDesc), len(file_proto_toyohr_v1_resources_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   31,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

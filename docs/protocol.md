@@ -109,3 +109,19 @@ missing document creates no document). Rejected `CommitDocuments` batches log
 only the operation index, kind, and reason without paths, user IDs, or upload
 URIs. Download URIs and resumable uploads remain unsupported. Keep the health
 listeners private and omit upload paths from logs.
+
+## Splatoon 3 matchmaking, referee, and attachments
+
+The shared Matchmaker honors Splatoon 3's matchmaking config capacities (`8` for
+Regular, Anarchy, X Battle, Splatfest, and Challenge configs; `4` for Salmon Run
+Co-op configs; `10` for Private Battle; `2`/`4`/`8` for `join_room_*`; `2` for
+Tableturf `minigame_config`), separates pools by queue discriminators (`game_mode`,
+`game_rule`, `fest_region`, `shift_id`, `league_part_id`), and places multi-user
+party tickets (up to four players sharing an active room) atomically into pools
+with sufficient open seats. The Referee assigns Co-op rooms to `team1` and
+Tricolor Turf War rooms as 2/4/2 across `team1`/`team2`/`team3`.
+
+Splatoon 3 serves `Ugcstore/IssueAttachmentUri` and `BulkIssueAttachmentUri`
+with five-minute capability URLs (`/_openpak/s3/dl/<64 hex>`) relayed over
+`nx-share` v0.1.6+ to the Splatoon 3 health listener for plaza drawings, locker
+photos, and battle replay payloads (up to 256 KiB).

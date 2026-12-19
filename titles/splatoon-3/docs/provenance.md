@@ -387,3 +387,16 @@ The URI response and the import, set and unset operations follow the UGC protobu
 definitions. The upload method and the subsequent commit sequence still need
 confirmation on hardware. The server accepts PUT or POST with a raw body and
 requires a player-owned parent for attachment writes.
+
+### Complete v11.3.0 RPC, proto, and matchmaking audit (2026-12-19)
+
+All 77 `Service.Method` RPC strings and `_InternalParse`/`_InternalSerialize` wire layouts were
+verified directly against the Splatoon 3 v11.3.0 executable (G):
+
+- **`nn.npln.toyohr.v1.Replay`** (`RegisterDocument`, `ResolveReplayCode`, `FulfillReservations`) and `ReplayCode` (`name=1`, `document=2`, `timestamp=3`).
+- **`nn.npln.toyohr.v1.FestService/SelectFestBreakingNews`** (`parent=1`) returning repeated `FestBreakingNews` (`name=1`, `field_2=2` winners, `field_3=3`, `field_4=4` team, `field_5=5` event kind).
+- **`nn.npln.toyohr.v1.GameRecord`** complete 11-RPC surface: `InitializeAttributes` (`InitialVs`, `Area`/`Lift`/`Goal`/`Clam`, `XPowerArea`/`XPowerLift`/`XPowerGoal`/`XPowerClam`, `InitialCoop`/`CoopShift`/`CoopGrade`/`NewSeason`), `CreateBankaraChallenge`, `CreateFestPowerMeasurement`, `PrepareBankaraPowerMeasurement`, `PrepareLeaguePowerMeasurement`, `PrepareWeaponPowerMeasurement`, `ResetUdemae`, `PrepareTag`, `InitializeTag`, `GetTag`, `SelectTags`.
+- **`nn.npln.leaderboard.v1.LeaderboardService`** (`BrowseLeaderboard` with `around=3`, `range=4`, `top=5` returning `RankScore` fields `1..13`; `RetrieveQuantileScores` returning `QuantileScore`).
+- **`nn.npln.globalcounter.v1.GlobalCounterService`** (`GetSeason` returning `Season` fields `1..9`).
+- **Matchmaking configs and capacities** (G): 8-player VS (`regular_match_config`, `bankara_match_*`, `x_match_*`, `fest_match_*`, `league_match_*`), 4-player Salmon Run (`coop_{regular,private,bigrun,team_contest}_config`), 10-player Private Battle (`private_match_config`), 2/4/8-player room joins (`join_room_{2,4,8}_no_referee_config`), and 2-player Tableturf (`minigame_config`), with multi-user party tickets (up to 4 room members) and Referee team assignment (4v4 standard, 2/4/2 Tricolor, all-`team1` Co-op).
+- **UUID-keyed plaza collections** (G): `services/toyohr/interfaces/canola/{picturePosts,deckPosts}/` and `services/toyohr/interfaces/locker/{lockerPosts,photoPosts}/`.

@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package nn.npln.globalcounter.v1;
+
+import "google/protobuf/timestamp.proto";
+
+import "google/protobuf/wrappers.proto";
+
+option go_package = "github.com/openpak/npln/proto/globalcounter/v1;globalcounter";
+
+message Season {
+  string name = 1;
+
+  int64 count = 2;
+
+  int64 holder_count = 3;
+
+  google.protobuf.Timestamp start_time = 4;
+
+  google.protobuf.Timestamp end_time = 5;
+
+  int64 field_6 = 6;
+
+  int64 field_7 = 7;
+
+  google.protobuf.BoolValue field_8 = 8;
+
+  google.protobuf.BoolValue field_9 = 9;
+}

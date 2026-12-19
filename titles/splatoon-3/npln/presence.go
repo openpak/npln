@@ -50,8 +50,30 @@ func presenceHeartbeat() *friendspb.Heartbeat {
 // per ping per player; shard it if a lobby ever makes that a contention point.
 var live = struct {
 	sync.Mutex
-	attrs map[string]map[string]*commonpb.Value
-}{attrs: map[string]map[string]*commonpb.Value{}}
+	attrs    map[string]map[string]*commonpb.Value
+	watchers map[chan struct{}]struct{}
+}{attrs: map[string]map[string]*commonpb.Value{}, watchers: map[chan struct{}]struct{}{}}
+
+func notifyPresenceWatchersLocked() {
+	for ch := range live.watchers {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func watchPresence() (chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	live.Lock()
+	live.watchers[ch] = struct{}{}
+	live.Unlock()
+	return ch, func() {
+		live.Lock()
+		delete(live.watchers, ch)
+		live.Unlock()
+	}
+}
 
 // publish merges an update into what we already know. The client sends partial updates, so
 // replacing the map wholesale would drop attributes it set earlier and still considers current.
@@ -60,7 +82,6 @@ func publish(uid string, attrs map[string]*commonpb.Value) {
 		return
 	}
 	live.Lock()
-	defer live.Unlock()
 	cur := live.attrs[uid]
 	if cur == nil {
 		cur = map[string]*commonpb.Value{}
@@ -69,6 +90,8 @@ func publish(uid string, attrs map[string]*commonpb.Value) {
 	for k, v := range attrs {
 		cur[k] = v
 	}
+	notifyPresenceWatchersLocked()
+	live.Unlock()
 }
 
 func goOnline(uid string) {
@@ -76,16 +99,18 @@ func goOnline(uid string) {
 		return
 	}
 	live.Lock()
-	defer live.Unlock()
 	if live.attrs[uid] == nil {
 		live.attrs[uid] = map[string]*commonpb.Value{}
 	}
+	notifyPresenceWatchersLocked()
+	live.Unlock()
 }
 
 func goOffline(uid string) {
 	live.Lock()
-	defer live.Unlock()
 	delete(live.attrs, uid)
+	notifyPresenceWatchersLocked()
+	live.Unlock()
 }
 
 // stateOf reports a player's presence and the attributes they published.
@@ -231,34 +256,60 @@ func (p *presenceServer) SubscribePresences(req *friendspb.SubscribePresencesReq
 		known[pr.GetName()] = fingerprint(pr)
 	}
 
+	wantFilter := map[string]bool(nil)
+	if want := req.GetPresences(); len(want) > 0 {
+		wantFilter = make(map[string]bool, len(want))
+		for _, w := range want {
+			wantFilter[w] = true
+		}
+	}
+	pushChanged := func() bool {
+		all := presencesFor(ctx)
+		if wantFilter != nil {
+			var filtered []*friendspb.Presence
+			for _, pr := range all {
+				if wantFilter[pr.GetName()] {
+					filtered = append(filtered, pr)
+				}
+			}
+			all = filtered
+		}
+		var changed []*friendspb.Presence
+		for _, pr := range all {
+			if f := fingerprint(pr); known[pr.GetName()] != f {
+				known[pr.GetName()] = f
+				changed = append(changed, pr)
+			}
+		}
+		if len(changed) > 0 {
+			log.Printf("[Presence] %d change(s) across %d friend(s)", len(changed), len(all))
+			return send(&friendspb.SubscribePresencesResponse{
+				Response: &friendspb.SubscribePresencesResponse_Presences_{
+					Presences: &friendspb.SubscribePresencesResponse_Presences{
+						Presences: changed, ResumeToken: resumeToken(all),
+					},
+				},
+			})
+		}
+		return true
+	}
+
+	wake, unwatch := watchPresence()
+	defer unwatch()
+
 	t := time.NewTicker(presenceInterval)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-t.C:
-			// Push what CHANGED. A subscription that only ever sends its opening snapshot leaves
-			// two friends with opposite views of each other, neither of which ever corrects.
-			all := presencesFor(ctx)
-			var changed []*friendspb.Presence
-			for _, pr := range all {
-				if f := fingerprint(pr); known[pr.GetName()] != f {
-					known[pr.GetName()] = f
-					changed = append(changed, pr)
-				}
+		case <-wake:
+			if !pushChanged() {
+				return nil
 			}
-			if len(changed) > 0 {
-				log.Printf("[Presence] %d change(s) across %d friend(s)", len(changed), len(all))
-				if !send(&friendspb.SubscribePresencesResponse{
-					Response: &friendspb.SubscribePresencesResponse_Presences_{
-						Presences: &friendspb.SubscribePresencesResponse_Presences{
-							Presences: changed, ResumeToken: resumeToken(all),
-						},
-					},
-				}) {
-					return nil
-				}
+		case <-t.C:
+			if !pushChanged() {
+				return nil
 			}
 			if !heartbeat() {
 				return nil

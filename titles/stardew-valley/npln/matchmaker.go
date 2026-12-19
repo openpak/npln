@@ -56,13 +56,55 @@ func strAttr(ud *mmpb.UserDefinition, k string) string {
 	return ud.GetAttributes().GetFields()[k].GetStringValue()
 }
 
-// onlyCaller: a ticket carries exactly one definition, and it is the caller's.
-func onlyCaller(uds []*mmpb.UserDefinition, uid string) error {
-	if len(uds) != 1 {
-		return status.Error(codes.InvalidArgument, "a ticket carries exactly one user definition")
+// validateTicketUsers checks the ticket's user_definitions: a solo ticket must name only the
+// caller; a party ticket (2..4 users, e.g. Splatoon 3 drop-in / Anarchy Open / Salmon Run /
+// Splatfest / Challenge squads) must include the caller and every teammate must currently share
+// an active session with the caller.
+func (m *matchmaker) validateTicketUsers(uds []*mmpb.UserDefinition, uid string) error {
+	if len(uds) == 0 || len(uds) > 4 {
+		return status.Error(codes.InvalidArgument, "a ticket carries one to four user definitions")
 	}
-	if u := lastSeg(uds[0].GetUser()); u != "" && u != "current" && u != uid {
-		return status.Error(codes.PermissionDenied, "a ticket may only name its caller")
+	if len(uds) == 1 {
+		if u := lastSeg(uds[0].GetUser()); u != "" && u != "current" && u != uid {
+			return status.Error(codes.PermissionDenied, "a ticket may only name its caller")
+		}
+		return nil
+	}
+	hasCaller := false
+	others := make([]string, 0, len(uds)-1)
+	seen := map[string]bool{}
+	for _, ud := range uds {
+		u := lastSeg(ud.GetUser())
+		if u == "" || u == "current" {
+			u = uid
+		}
+		if seen[u] {
+			return status.Error(codes.InvalidArgument, "duplicate user in matchmaking ticket")
+		}
+		seen[u] = true
+		if u == uid {
+			hasCaller = true
+		} else {
+			others = append(others, u)
+		}
+	}
+	if !hasCaller {
+		return status.Error(codes.PermissionDenied, "a ticket must include its caller")
+	}
+	g := m.rooms
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, other := range others {
+		shared := false
+		for gsid, mem := range g.members {
+			if g.sessions[gsid].GetState() == mmpb.GameSession_ACTIVE && hasUID(mem, uid) && hasUID(mem, other) {
+				shared = true
+				break
+			}
+		}
+		if !shared {
+			return status.Error(codes.PermissionDenied, "party members must share an active room with the caller")
+		}
 	}
 	return nil
 }
@@ -74,11 +116,21 @@ func (m *matchmaker) CreateMatchmakingTicket(ctx context.Context, req *mmpb.Crea
 		return nil, err
 	}
 	in := req.GetMatchmakingTicket()
-	if err := onlyCaller(in.GetUserDefinitions(), lastSeg(user)); err != nil {
+	if err := m.validateTicketUsers(in.GetUserDefinitions(), lastSeg(user)); err != nil {
 		return nil, err
 	}
 	tn := tenantFromCtx(ctx)
-	ud := userDef(user, in.GetUserDefinitions()[0])
+	uds := make([]*mmpb.UserDefinition, len(in.GetUserDefinitions()))
+	for i, raw := range in.GetUserDefinitions() {
+		u := raw.GetUser()
+		if id := lastSeg(u); id == "" || id == "current" {
+			u = user
+		} else {
+			u = tn + "/users/" + id
+		}
+		uds[i] = userDef(u, raw)
+	}
+	ud := uds[0]
 	cfg := lastSeg(in.GetMatchmakingConfig())
 	if cfg == "" {
 		return nil, status.Error(codes.InvalidArgument, "a ticket names a matchmaking config")
@@ -89,13 +141,13 @@ func (m *matchmaker) CreateMatchmakingTicket(ctx context.Context, req *mmpb.Crea
 	t := &mmpb.MatchmakingTicket{
 		Name:              tn + "/matchmakingTickets/" + uuid4(),
 		MatchmakingConfig: tn + "/matchmakingConfigs/" + cfg,
-		UserDefinitions:   []*mmpb.UserDefinition{ud},
+		UserDefinitions:   uds,
 		State:             mmpb.MatchmakingTicket_SEARCHING,
 	}
 	m.mu.Lock()
 	m.tickets[lastSeg(t.Name)] = &mmTicket{t: t, owner: lastSeg(user)}
 	m.mu.Unlock()
-	log.Printf("[MM] Matchmaker ticket %s config=%s key=%s by %s", redact.Seg(t.Name), redact.Tag(cfg), redact.Tag(strAttr(ud, "MatchingKey")), redact.Seg(user))
+	log.Printf("[MM] Matchmaker ticket %s config=%s key=%s users=%d by %s", redact.Seg(t.Name), redact.Tag(cfg), redact.Tag(strAttr(ud, "MatchingKey")), len(uds), redact.Seg(user))
 	return proto.Clone(t).(*mmpb.MatchmakingTicket), nil
 }
 
@@ -135,16 +187,30 @@ func (m *matchmaker) owned(name, uid string) *mmTicket {
 
 func poolKey(t *mmpb.MatchmakingTicket) string {
 	ud := t.GetUserDefinitions()[0]
-	return lastSeg(t.GetMatchmakingConfig()) + "\x00" + strAttr(ud, "MatchingKey") + "\x00" + lastSeg(strAttr(ud, "FriendGameSessionId"))
+	parts := []string{
+		lastSeg(t.GetMatchmakingConfig()),
+		strAttr(ud, "MatchingKey"),
+		lastSeg(strAttr(ud, "FriendGameSessionId")),
+	}
+	// Scope Splatoon 3 queues by mode/rule/shift/fest_region when the client supplies them so
+	// players queueing into different modes or Splatfest regions do not collide in one pool.
+	for _, k := range []string{"game_mode", "game_rule", "fest_region", "shift_id", "league_part_id"} {
+		if v := strAttr(ud, k); v != "" {
+			parts = append(parts, k+"="+v)
+		}
+	}
+	return strings.Join(parts, "\x00")
 }
 
-// place seats the ticket's player in its pool: the session it already holds a seat in, else the
-// first one with room, else a new one. Returns the session id and the caller's user session.
+// place seats the ticket's player(s) in its pool: the session the caller already holds a seat in,
+// else the first one with enough vacancy for the whole party, else a new one.
 func (m *matchmaker) place(ctx context.Context, t *mmpb.MatchmakingTicket) (string, string) {
 	g := m.rooms
-	ud := t.GetUserDefinitions()[0]
+	uds := t.GetUserDefinitions()
+	ud := uds[0]
 	key := poolKey(t)
 	mine := callerVersion(ctx)
+	need := int32(len(uds))
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	var gsid string
@@ -157,16 +223,30 @@ func (m *matchmaker) place(ctx context.Context, t *mmpb.MatchmakingTicket) (stri
 				return id, us.GetName() // a repeated ticket keeps its seat
 			}
 		}
-		if gsid == "" && int32(len(g.members[id])) < g.sessions[id].GetMaxParticipantCount() {
+		if gsid == "" && g.sessions[id].GetMaxParticipantCount()-int32(len(g.members[id])) >= need {
 			gsid = id
 		}
 	}
 	if gsid == "" {
 		gsid = m.newPool(ctx, t, key)
 	}
-	us := g.sessions[gsid].GetName() + "/userSessions/" + uuid4()
-	g.addMember(gsid, &mmpb.UserSession{Name: us, User: ud.GetUser(), State: mmpb.UserSession_ACTIVE, Team: ud.GetTeam(), Attributes: ud.GetAttributes(), LatencyData: ud.GetLatencyData(), CreateTime: timestamppb.Now()})
-	return gsid, us
+	var firstUS string
+	for _, memberUD := range uds {
+		us := g.sessions[gsid].GetName() + "/userSessions/" + uuid4()
+		if firstUS == "" {
+			firstUS = us
+		}
+		g.addMember(gsid, &mmpb.UserSession{
+			Name:        us,
+			User:        memberUD.GetUser(),
+			State:       mmpb.UserSession_ACTIVE,
+			Team:        memberUD.GetTeam(),
+			Attributes:  memberUD.GetAttributes(),
+			LatencyData: memberUD.GetLatencyData(),
+			CreateTime:  timestamppb.Now(),
+		})
+	}
+	return gsid, firstUS
 }
 
 // newPool opens a pool session. Caller holds rooms.mu.

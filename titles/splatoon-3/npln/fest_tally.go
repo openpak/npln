@@ -15,6 +15,13 @@ import (
 	toyohrpb "github.com/openpak/npln/proto/toyohr/v1"
 )
 
+type festBreakingRec struct {
+	ID      string   `json:"id"`
+	Team    string   `json:"team"`
+	Winners []string `json:"winners"`
+	Kind    string   `json:"kind"` // e.g. "10x", "100x", "333x"
+}
+
 type festTallyRec struct {
 	SeenMatches   map[string]bool   `json:"seen_matches,omitempty"`
 	TeamMatches   map[string]int64  `json:"team_matches,omitempty"`
@@ -22,6 +29,7 @@ type festTallyRec struct {
 	PlayerMatches map[string]int64  `json:"player_matches,omitempty"`
 	PlayerTeam    map[string]string `json:"player_team,omitempty"`
 	PlayerBaas    map[string]string `json:"player_baas,omitempty"`
+	BreakingNews  []festBreakingRec `json:"breaking_news,omitempty"`
 	UpdatedAt     time.Time         `json:"updated_at,omitempty"`
 }
 
@@ -197,6 +205,24 @@ func (s *festStore) RecordMatch(festID, requestID string, verdict *commonpb.MapV
 	}
 	for _, winnerTeam := range winningTeamsFromResult(verdict.GetFields()["team_result"], *def, slotToFestTeam) {
 		t.TeamWins[winnerTeam]++
+		if evt := strings.TrimSpace(verdict.GetFields()["event_type"].GetStringValue()); evt != "" && evt != "0" && evt != "Normal" {
+			var winners []string
+			for uid, ft := range playerTeam {
+				if ft == winnerTeam {
+					winners = append(winners, uid)
+				}
+			}
+			sort.Strings(winners)
+			t.BreakingNews = append(t.BreakingNews, festBreakingRec{
+				ID:      requestID,
+				Team:    winnerTeam,
+				Winners: winners,
+				Kind:    evt,
+			})
+			if len(t.BreakingNews) > 20 {
+				t.BreakingNews = t.BreakingNews[len(t.BreakingNews)-20:]
+			}
+		}
 	}
 
 	t.SeenMatches[requestID] = true
@@ -589,4 +615,32 @@ func (s *festStore) BuildDecryptionKey(name, id string, now time.Time) (*toyohrp
 		out.WinningTeam = s.computeLeaderLocked(*def)
 	}
 	return out, true
+}
+
+// BreakingNews returns recent special Splatfest battle wins (10x/100x/333x) for SelectFestBreakingNews.
+func (s *festStore) BreakingNews(tenant, festID string) []*toyohrpb.FestBreakingNews {
+	if festID == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	t := s.tallies[festID]
+	if t == nil || len(t.BreakingNews) == 0 {
+		return nil
+	}
+	out := make([]*toyohrpb.FestBreakingNews, 0, len(t.BreakingNews))
+	for _, b := range t.BreakingNews {
+		users := make([]string, len(b.Winners))
+		for i, u := range b.Winners {
+			users[i] = tenant + "/users/" + u
+		}
+		out = append(out, &toyohrpb.FestBreakingNews{
+			Name:    tenant + "/fests/" + festID + "/breakingNews/" + b.ID,
+			Field_2: users,
+			Field_4: b.Team,
+			Field_5: b.Kind,
+		})
+	}
+	return out
 }

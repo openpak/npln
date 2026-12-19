@@ -22,6 +22,110 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type CreateBankaraChallengeRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Parent           string                 `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
+	BankaraChallenge *BankaraChallenge      `protobuf:"bytes,2,opt,name=bankara_challenge,json=bankaraChallenge,proto3" json:"bankara_challenge,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *CreateBankaraChallengeRequest) Reset() {
+	*x = CreateBankaraChallengeRequest{}
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateBankaraChallengeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateBankaraChallengeRequest) ProtoMessage() {}
+
+func (x *CreateBankaraChallengeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateBankaraChallengeRequest.ProtoReflect.Descriptor instead.
+func (*CreateBankaraChallengeRequest) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *CreateBankaraChallengeRequest) GetParent() string {
+	if x != nil {
+		return x.Parent
+	}
+	return ""
+}
+
+func (x *CreateBankaraChallengeRequest) GetBankaraChallenge() *BankaraChallenge {
+	if x != nil {
+		return x.BankaraChallenge
+	}
+	return nil
+}
+
+type CreateFestPowerMeasurementRequest struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	Parent               string                 `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
+	FestPowerMeasurement *FestPowerMeasurement  `protobuf:"bytes,2,opt,name=fest_power_measurement,json=festPowerMeasurement,proto3" json:"fest_power_measurement,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *CreateFestPowerMeasurementRequest) Reset() {
+	*x = CreateFestPowerMeasurementRequest{}
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateFestPowerMeasurementRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateFestPowerMeasurementRequest) ProtoMessage() {}
+
+func (x *CreateFestPowerMeasurementRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateFestPowerMeasurementRequest.ProtoReflect.Descriptor instead.
+func (*CreateFestPowerMeasurementRequest) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *CreateFestPowerMeasurementRequest) GetParent() string {
+	if x != nil {
+		return x.Parent
+	}
+	return ""
+}
+
+func (x *CreateFestPowerMeasurementRequest) GetFestPowerMeasurement() *FestPowerMeasurement {
+	if x != nil {
+		return x.FestPowerMeasurement
+	}
+	return nil
+}
+
 type InitializeAttributesRequest struct {
 	state          protoimpl.MessageState                   `protogen:"open.v1"`
 	User           string                                   `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
@@ -48,7 +152,7 @@ type InitializeAttributesRequest struct {
 
 func (x *InitializeAttributesRequest) Reset() {
 	*x = InitializeAttributesRequest{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[0]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -60,7 +164,7 @@ func (x *InitializeAttributesRequest) String() string {
 func (*InitializeAttributesRequest) ProtoMessage() {}
 
 func (x *InitializeAttributesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[0]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -73,7 +177,7 @@ func (x *InitializeAttributesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializeAttributesRequest.ProtoReflect.Descriptor instead.
 func (*InitializeAttributesRequest) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{0}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *InitializeAttributesRequest) GetUser() string {
@@ -212,7 +316,7 @@ type InitializeAttributesResponse struct {
 
 func (x *InitializeAttributesResponse) Reset() {
 	*x = InitializeAttributesResponse{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[1]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -224,7 +328,7 @@ func (x *InitializeAttributesResponse) String() string {
 func (*InitializeAttributesResponse) ProtoMessage() {}
 
 func (x *InitializeAttributesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[1]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -237,7 +341,7 @@ func (x *InitializeAttributesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializeAttributesResponse.ProtoReflect.Descriptor instead.
 func (*InitializeAttributesResponse) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{1}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *InitializeAttributesResponse) GetAttributes() *common.MapValue {
@@ -266,7 +370,7 @@ type InitializeTagRequest struct {
 
 func (x *InitializeTagRequest) Reset() {
 	*x = InitializeTagRequest{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[2]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -278,7 +382,7 @@ func (x *InitializeTagRequest) String() string {
 func (*InitializeTagRequest) ProtoMessage() {}
 
 func (x *InitializeTagRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[2]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -291,7 +395,7 @@ func (x *InitializeTagRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializeTagRequest.ProtoReflect.Descriptor instead.
 func (*InitializeTagRequest) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{2}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *InitializeTagRequest) GetTenant() string {
@@ -330,7 +434,7 @@ type InitializeTagResponse struct {
 
 func (x *InitializeTagResponse) Reset() {
 	*x = InitializeTagResponse{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[3]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -342,7 +446,7 @@ func (x *InitializeTagResponse) String() string {
 func (*InitializeTagResponse) ProtoMessage() {}
 
 func (x *InitializeTagResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[3]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -355,7 +459,7 @@ func (x *InitializeTagResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializeTagResponse.ProtoReflect.Descriptor instead.
 func (*InitializeTagResponse) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{3}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{5}
 }
 
 type GetTagRequest struct {
@@ -367,7 +471,7 @@ type GetTagRequest struct {
 
 func (x *GetTagRequest) Reset() {
 	*x = GetTagRequest{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[4]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -379,7 +483,7 @@ func (x *GetTagRequest) String() string {
 func (*GetTagRequest) ProtoMessage() {}
 
 func (x *GetTagRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[4]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -392,7 +496,7 @@ func (x *GetTagRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTagRequest.ProtoReflect.Descriptor instead.
 func (*GetTagRequest) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{4}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GetTagRequest) GetName() string {
@@ -410,7 +514,7 @@ type GetTagResponse struct {
 
 func (x *GetTagResponse) Reset() {
 	*x = GetTagResponse{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[5]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -422,7 +526,7 @@ func (x *GetTagResponse) String() string {
 func (*GetTagResponse) ProtoMessage() {}
 
 func (x *GetTagResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[5]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -435,7 +539,7 @@ func (x *GetTagResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTagResponse.ProtoReflect.Descriptor instead.
 func (*GetTagResponse) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{5}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{7}
 }
 
 type SelectTagsRequest struct {
@@ -450,7 +554,7 @@ type SelectTagsRequest struct {
 
 func (x *SelectTagsRequest) Reset() {
 	*x = SelectTagsRequest{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[6]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -462,7 +566,7 @@ func (x *SelectTagsRequest) String() string {
 func (*SelectTagsRequest) ProtoMessage() {}
 
 func (x *SelectTagsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[6]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -475,7 +579,7 @@ func (x *SelectTagsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SelectTagsRequest.ProtoReflect.Descriptor instead.
 func (*SelectTagsRequest) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{6}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SelectTagsRequest) GetTenant() string {
@@ -514,7 +618,7 @@ type SelectTagsResponse struct {
 
 func (x *SelectTagsResponse) Reset() {
 	*x = SelectTagsResponse{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[7]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -526,7 +630,7 @@ func (x *SelectTagsResponse) String() string {
 func (*SelectTagsResponse) ProtoMessage() {}
 
 func (x *SelectTagsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[7]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -539,7 +643,527 @@ func (x *SelectTagsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SelectTagsResponse.ProtoReflect.Descriptor instead.
 func (*SelectTagsResponse) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{7}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{9}
+}
+
+type PrepareTagRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tenant        string                 `protobuf:"bytes,1,opt,name=tenant,proto3" json:"tenant,omitempty"`
+	Users         []string               `protobuf:"bytes,2,rep,name=users,proto3" json:"users,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrepareTagRequest) Reset() {
+	*x = PrepareTagRequest{}
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareTagRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareTagRequest) ProtoMessage() {}
+
+func (x *PrepareTagRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareTagRequest.ProtoReflect.Descriptor instead.
+func (*PrepareTagRequest) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *PrepareTagRequest) GetTenant() string {
+	if x != nil {
+		return x.Tenant
+	}
+	return ""
+}
+
+func (x *PrepareTagRequest) GetUsers() []string {
+	if x != nil {
+		return x.Users
+	}
+	return nil
+}
+
+type PrepareTagResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tag           *Tag                   `protobuf:"bytes,1,opt,name=tag,proto3" json:"tag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrepareTagResponse) Reset() {
+	*x = PrepareTagResponse{}
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareTagResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareTagResponse) ProtoMessage() {}
+
+func (x *PrepareTagResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareTagResponse.ProtoReflect.Descriptor instead.
+func (*PrepareTagResponse) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *PrepareTagResponse) GetTag() *Tag {
+	if x != nil {
+		return x.Tag
+	}
+	return nil
+}
+
+type PrepareBankaraPowerMeasurementRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Parent        string                 `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
+	Tag           string                 `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
+	Rule          int32                  `protobuf:"varint,3,opt,name=rule,proto3" json:"rule,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrepareBankaraPowerMeasurementRequest) Reset() {
+	*x = PrepareBankaraPowerMeasurementRequest{}
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareBankaraPowerMeasurementRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareBankaraPowerMeasurementRequest) ProtoMessage() {}
+
+func (x *PrepareBankaraPowerMeasurementRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareBankaraPowerMeasurementRequest.ProtoReflect.Descriptor instead.
+func (*PrepareBankaraPowerMeasurementRequest) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *PrepareBankaraPowerMeasurementRequest) GetParent() string {
+	if x != nil {
+		return x.Parent
+	}
+	return ""
+}
+
+func (x *PrepareBankaraPowerMeasurementRequest) GetTag() string {
+	if x != nil {
+		return x.Tag
+	}
+	return ""
+}
+
+func (x *PrepareBankaraPowerMeasurementRequest) GetRule() int32 {
+	if x != nil {
+		return x.Rule
+	}
+	return 0
+}
+
+type PrepareBankaraPowerMeasurementResponse struct {
+	state         protoimpl.MessageState   `protogen:"open.v1"`
+	Measurement   *BankaraPowerMeasurement `protobuf:"bytes,1,opt,name=measurement,proto3" json:"measurement,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrepareBankaraPowerMeasurementResponse) Reset() {
+	*x = PrepareBankaraPowerMeasurementResponse{}
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareBankaraPowerMeasurementResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareBankaraPowerMeasurementResponse) ProtoMessage() {}
+
+func (x *PrepareBankaraPowerMeasurementResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareBankaraPowerMeasurementResponse.ProtoReflect.Descriptor instead.
+func (*PrepareBankaraPowerMeasurementResponse) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *PrepareBankaraPowerMeasurementResponse) GetMeasurement() *BankaraPowerMeasurement {
+	if x != nil {
+		return x.Measurement
+	}
+	return nil
+}
+
+type PrepareLeaguePowerMeasurementRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Parent         string                 `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
+	Tag            string                 `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
+	Rule           int32                  `protobuf:"varint,3,opt,name=rule,proto3" json:"rule,omitempty"`
+	LeagueSchedule string                 `protobuf:"bytes,4,opt,name=league_schedule,json=leagueSchedule,proto3" json:"league_schedule,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *PrepareLeaguePowerMeasurementRequest) Reset() {
+	*x = PrepareLeaguePowerMeasurementRequest{}
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareLeaguePowerMeasurementRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareLeaguePowerMeasurementRequest) ProtoMessage() {}
+
+func (x *PrepareLeaguePowerMeasurementRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareLeaguePowerMeasurementRequest.ProtoReflect.Descriptor instead.
+func (*PrepareLeaguePowerMeasurementRequest) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *PrepareLeaguePowerMeasurementRequest) GetParent() string {
+	if x != nil {
+		return x.Parent
+	}
+	return ""
+}
+
+func (x *PrepareLeaguePowerMeasurementRequest) GetTag() string {
+	if x != nil {
+		return x.Tag
+	}
+	return ""
+}
+
+func (x *PrepareLeaguePowerMeasurementRequest) GetRule() int32 {
+	if x != nil {
+		return x.Rule
+	}
+	return 0
+}
+
+func (x *PrepareLeaguePowerMeasurementRequest) GetLeagueSchedule() string {
+	if x != nil {
+		return x.LeagueSchedule
+	}
+	return ""
+}
+
+type PrepareLeaguePowerMeasurementResponse struct {
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Measurement   *LeaguePowerMeasurement `protobuf:"bytes,1,opt,name=measurement,proto3" json:"measurement,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrepareLeaguePowerMeasurementResponse) Reset() {
+	*x = PrepareLeaguePowerMeasurementResponse{}
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareLeaguePowerMeasurementResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareLeaguePowerMeasurementResponse) ProtoMessage() {}
+
+func (x *PrepareLeaguePowerMeasurementResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareLeaguePowerMeasurementResponse.ProtoReflect.Descriptor instead.
+func (*PrepareLeaguePowerMeasurementResponse) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *PrepareLeaguePowerMeasurementResponse) GetMeasurement() *LeaguePowerMeasurement {
+	if x != nil {
+		return x.Measurement
+	}
+	return nil
+}
+
+type ResetUdemaeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	User          string                 `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	SeasonId      int32                  `protobuf:"varint,2,opt,name=season_id,json=seasonId,proto3" json:"season_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResetUdemaeRequest) Reset() {
+	*x = ResetUdemaeRequest{}
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResetUdemaeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResetUdemaeRequest) ProtoMessage() {}
+
+func (x *ResetUdemaeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResetUdemaeRequest.ProtoReflect.Descriptor instead.
+func (*ResetUdemaeRequest) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ResetUdemaeRequest) GetUser() string {
+	if x != nil {
+		return x.User
+	}
+	return ""
+}
+
+func (x *ResetUdemaeRequest) GetSeasonId() int32 {
+	if x != nil {
+		return x.SeasonId
+	}
+	return 0
+}
+
+type ResetUdemaeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Udemae        int32                  `protobuf:"varint,1,opt,name=udemae,proto3" json:"udemae,omitempty"`
+	Attributes    *common.MapValue       `protobuf:"bytes,2,opt,name=attributes,proto3" json:"attributes,omitempty"`
+	Document      string                 `protobuf:"bytes,3,opt,name=document,proto3" json:"document,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResetUdemaeResponse) Reset() {
+	*x = ResetUdemaeResponse{}
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResetUdemaeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResetUdemaeResponse) ProtoMessage() {}
+
+func (x *ResetUdemaeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResetUdemaeResponse.ProtoReflect.Descriptor instead.
+func (*ResetUdemaeResponse) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ResetUdemaeResponse) GetUdemae() int32 {
+	if x != nil {
+		return x.Udemae
+	}
+	return 0
+}
+
+func (x *ResetUdemaeResponse) GetAttributes() *common.MapValue {
+	if x != nil {
+		return x.Attributes
+	}
+	return nil
+}
+
+func (x *ResetUdemaeResponse) GetDocument() string {
+	if x != nil {
+		return x.Document
+	}
+	return ""
+}
+
+type PrepareWeaponPowerMeasurementRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	User          string                 `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	WeaponId      int32                  `protobuf:"varint,2,opt,name=weapon_id,json=weaponId,proto3" json:"weapon_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrepareWeaponPowerMeasurementRequest) Reset() {
+	*x = PrepareWeaponPowerMeasurementRequest{}
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareWeaponPowerMeasurementRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareWeaponPowerMeasurementRequest) ProtoMessage() {}
+
+func (x *PrepareWeaponPowerMeasurementRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareWeaponPowerMeasurementRequest.ProtoReflect.Descriptor instead.
+func (*PrepareWeaponPowerMeasurementRequest) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *PrepareWeaponPowerMeasurementRequest) GetUser() string {
+	if x != nil {
+		return x.User
+	}
+	return ""
+}
+
+func (x *PrepareWeaponPowerMeasurementRequest) GetWeaponId() int32 {
+	if x != nil {
+		return x.WeaponId
+	}
+	return 0
+}
+
+type PrepareWeaponPowerMeasurementResponse struct {
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Measurement   *WeaponPowerMeasurement `protobuf:"bytes,1,opt,name=measurement,proto3" json:"measurement,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrepareWeaponPowerMeasurementResponse) Reset() {
+	*x = PrepareWeaponPowerMeasurementResponse{}
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareWeaponPowerMeasurementResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareWeaponPowerMeasurementResponse) ProtoMessage() {}
+
+func (x *PrepareWeaponPowerMeasurementResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareWeaponPowerMeasurementResponse.ProtoReflect.Descriptor instead.
+func (*PrepareWeaponPowerMeasurementResponse) Descriptor() ([]byte, []int) {
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *PrepareWeaponPowerMeasurementResponse) GetMeasurement() *WeaponPowerMeasurement {
+	if x != nil {
+		return x.Measurement
+	}
+	return nil
 }
 
 type InitializeAttributesRequest_InitialVs struct {
@@ -553,7 +1177,7 @@ type InitializeAttributesRequest_InitialVs struct {
 
 func (x *InitializeAttributesRequest_InitialVs) Reset() {
 	*x = InitializeAttributesRequest_InitialVs{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[8]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -565,7 +1189,7 @@ func (x *InitializeAttributesRequest_InitialVs) String() string {
 func (*InitializeAttributesRequest_InitialVs) ProtoMessage() {}
 
 func (x *InitializeAttributesRequest_InitialVs) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[8]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -578,7 +1202,7 @@ func (x *InitializeAttributesRequest_InitialVs) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use InitializeAttributesRequest_InitialVs.ProtoReflect.Descriptor instead.
 func (*InitializeAttributesRequest_InitialVs) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{0, 0}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{2, 0}
 }
 
 func (x *InitializeAttributesRequest_InitialVs) GetSeasonId() int32 {
@@ -610,7 +1234,7 @@ type InitializeAttributesRequest_Area struct {
 
 func (x *InitializeAttributesRequest_Area) Reset() {
 	*x = InitializeAttributesRequest_Area{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[9]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -622,7 +1246,7 @@ func (x *InitializeAttributesRequest_Area) String() string {
 func (*InitializeAttributesRequest_Area) ProtoMessage() {}
 
 func (x *InitializeAttributesRequest_Area) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[9]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -635,7 +1259,7 @@ func (x *InitializeAttributesRequest_Area) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializeAttributesRequest_Area.ProtoReflect.Descriptor instead.
 func (*InitializeAttributesRequest_Area) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{0, 1}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{2, 1}
 }
 
 type InitializeAttributesRequest_Lift struct {
@@ -646,7 +1270,7 @@ type InitializeAttributesRequest_Lift struct {
 
 func (x *InitializeAttributesRequest_Lift) Reset() {
 	*x = InitializeAttributesRequest_Lift{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[10]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -658,7 +1282,7 @@ func (x *InitializeAttributesRequest_Lift) String() string {
 func (*InitializeAttributesRequest_Lift) ProtoMessage() {}
 
 func (x *InitializeAttributesRequest_Lift) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[10]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -671,7 +1295,7 @@ func (x *InitializeAttributesRequest_Lift) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializeAttributesRequest_Lift.ProtoReflect.Descriptor instead.
 func (*InitializeAttributesRequest_Lift) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{0, 2}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{2, 2}
 }
 
 type InitializeAttributesRequest_Goal struct {
@@ -682,7 +1306,7 @@ type InitializeAttributesRequest_Goal struct {
 
 func (x *InitializeAttributesRequest_Goal) Reset() {
 	*x = InitializeAttributesRequest_Goal{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[11]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -694,7 +1318,7 @@ func (x *InitializeAttributesRequest_Goal) String() string {
 func (*InitializeAttributesRequest_Goal) ProtoMessage() {}
 
 func (x *InitializeAttributesRequest_Goal) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[11]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -707,7 +1331,7 @@ func (x *InitializeAttributesRequest_Goal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializeAttributesRequest_Goal.ProtoReflect.Descriptor instead.
 func (*InitializeAttributesRequest_Goal) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{0, 3}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{2, 3}
 }
 
 type InitializeAttributesRequest_Clam struct {
@@ -718,7 +1342,7 @@ type InitializeAttributesRequest_Clam struct {
 
 func (x *InitializeAttributesRequest_Clam) Reset() {
 	*x = InitializeAttributesRequest_Clam{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[12]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -730,7 +1354,7 @@ func (x *InitializeAttributesRequest_Clam) String() string {
 func (*InitializeAttributesRequest_Clam) ProtoMessage() {}
 
 func (x *InitializeAttributesRequest_Clam) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[12]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -743,7 +1367,7 @@ func (x *InitializeAttributesRequest_Clam) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializeAttributesRequest_Clam.ProtoReflect.Descriptor instead.
 func (*InitializeAttributesRequest_Clam) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{0, 4}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{2, 4}
 }
 
 type InitializeAttributesRequest_XPowerArea struct {
@@ -754,7 +1378,7 @@ type InitializeAttributesRequest_XPowerArea struct {
 
 func (x *InitializeAttributesRequest_XPowerArea) Reset() {
 	*x = InitializeAttributesRequest_XPowerArea{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[13]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -766,7 +1390,7 @@ func (x *InitializeAttributesRequest_XPowerArea) String() string {
 func (*InitializeAttributesRequest_XPowerArea) ProtoMessage() {}
 
 func (x *InitializeAttributesRequest_XPowerArea) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[13]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -779,7 +1403,7 @@ func (x *InitializeAttributesRequest_XPowerArea) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use InitializeAttributesRequest_XPowerArea.ProtoReflect.Descriptor instead.
 func (*InitializeAttributesRequest_XPowerArea) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{0, 5}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{2, 5}
 }
 
 type InitializeAttributesRequest_XPowerLift struct {
@@ -790,7 +1414,7 @@ type InitializeAttributesRequest_XPowerLift struct {
 
 func (x *InitializeAttributesRequest_XPowerLift) Reset() {
 	*x = InitializeAttributesRequest_XPowerLift{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[14]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -802,7 +1426,7 @@ func (x *InitializeAttributesRequest_XPowerLift) String() string {
 func (*InitializeAttributesRequest_XPowerLift) ProtoMessage() {}
 
 func (x *InitializeAttributesRequest_XPowerLift) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[14]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -815,7 +1439,7 @@ func (x *InitializeAttributesRequest_XPowerLift) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use InitializeAttributesRequest_XPowerLift.ProtoReflect.Descriptor instead.
 func (*InitializeAttributesRequest_XPowerLift) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{0, 6}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{2, 6}
 }
 
 type InitializeAttributesRequest_XPowerGoal struct {
@@ -826,7 +1450,7 @@ type InitializeAttributesRequest_XPowerGoal struct {
 
 func (x *InitializeAttributesRequest_XPowerGoal) Reset() {
 	*x = InitializeAttributesRequest_XPowerGoal{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[15]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -838,7 +1462,7 @@ func (x *InitializeAttributesRequest_XPowerGoal) String() string {
 func (*InitializeAttributesRequest_XPowerGoal) ProtoMessage() {}
 
 func (x *InitializeAttributesRequest_XPowerGoal) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[15]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -851,7 +1475,7 @@ func (x *InitializeAttributesRequest_XPowerGoal) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use InitializeAttributesRequest_XPowerGoal.ProtoReflect.Descriptor instead.
 func (*InitializeAttributesRequest_XPowerGoal) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{0, 7}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{2, 7}
 }
 
 type InitializeAttributesRequest_XPowerClam struct {
@@ -862,7 +1486,7 @@ type InitializeAttributesRequest_XPowerClam struct {
 
 func (x *InitializeAttributesRequest_XPowerClam) Reset() {
 	*x = InitializeAttributesRequest_XPowerClam{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[16]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -874,7 +1498,7 @@ func (x *InitializeAttributesRequest_XPowerClam) String() string {
 func (*InitializeAttributesRequest_XPowerClam) ProtoMessage() {}
 
 func (x *InitializeAttributesRequest_XPowerClam) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[16]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -887,7 +1511,7 @@ func (x *InitializeAttributesRequest_XPowerClam) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use InitializeAttributesRequest_XPowerClam.ProtoReflect.Descriptor instead.
 func (*InitializeAttributesRequest_XPowerClam) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{0, 8}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{2, 8}
 }
 
 type InitializeAttributesRequest_InitialCoop struct {
@@ -898,7 +1522,7 @@ type InitializeAttributesRequest_InitialCoop struct {
 
 func (x *InitializeAttributesRequest_InitialCoop) Reset() {
 	*x = InitializeAttributesRequest_InitialCoop{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[17]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -910,7 +1534,7 @@ func (x *InitializeAttributesRequest_InitialCoop) String() string {
 func (*InitializeAttributesRequest_InitialCoop) ProtoMessage() {}
 
 func (x *InitializeAttributesRequest_InitialCoop) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[17]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -923,7 +1547,7 @@ func (x *InitializeAttributesRequest_InitialCoop) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use InitializeAttributesRequest_InitialCoop.ProtoReflect.Descriptor instead.
 func (*InitializeAttributesRequest_InitialCoop) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{0, 9}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{2, 9}
 }
 
 type InitializeAttributesRequest_CoopShift struct {
@@ -936,7 +1560,7 @@ type InitializeAttributesRequest_CoopShift struct {
 
 func (x *InitializeAttributesRequest_CoopShift) Reset() {
 	*x = InitializeAttributesRequest_CoopShift{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[18]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -948,7 +1572,7 @@ func (x *InitializeAttributesRequest_CoopShift) String() string {
 func (*InitializeAttributesRequest_CoopShift) ProtoMessage() {}
 
 func (x *InitializeAttributesRequest_CoopShift) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[18]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -961,7 +1585,7 @@ func (x *InitializeAttributesRequest_CoopShift) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use InitializeAttributesRequest_CoopShift.ProtoReflect.Descriptor instead.
 func (*InitializeAttributesRequest_CoopShift) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{0, 10}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{2, 10}
 }
 
 func (x *InitializeAttributesRequest_CoopShift) GetShiftId() string {
@@ -987,7 +1611,7 @@ type InitializeAttributesRequest_CoopGrade struct {
 
 func (x *InitializeAttributesRequest_CoopGrade) Reset() {
 	*x = InitializeAttributesRequest_CoopGrade{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[19]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -999,7 +1623,7 @@ func (x *InitializeAttributesRequest_CoopGrade) String() string {
 func (*InitializeAttributesRequest_CoopGrade) ProtoMessage() {}
 
 func (x *InitializeAttributesRequest_CoopGrade) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[19]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1012,7 +1636,7 @@ func (x *InitializeAttributesRequest_CoopGrade) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use InitializeAttributesRequest_CoopGrade.ProtoReflect.Descriptor instead.
 func (*InitializeAttributesRequest_CoopGrade) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{0, 11}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{2, 11}
 }
 
 func (x *InitializeAttributesRequest_CoopGrade) GetTotalGradePoint() int32 {
@@ -1031,7 +1655,7 @@ type InitializeAttributesRequest_NewSeason struct {
 
 func (x *InitializeAttributesRequest_NewSeason) Reset() {
 	*x = InitializeAttributesRequest_NewSeason{}
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[20]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1043,7 +1667,7 @@ func (x *InitializeAttributesRequest_NewSeason) String() string {
 func (*InitializeAttributesRequest_NewSeason) ProtoMessage() {}
 
 func (x *InitializeAttributesRequest_NewSeason) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[20]
+	mi := &file_proto_toyohr_v1_game_record_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1056,7 +1680,7 @@ func (x *InitializeAttributesRequest_NewSeason) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use InitializeAttributesRequest_NewSeason.ProtoReflect.Descriptor instead.
 func (*InitializeAttributesRequest_NewSeason) Descriptor() ([]byte, []int) {
-	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{0, 12}
+	return file_proto_toyohr_v1_game_record_proto_rawDescGZIP(), []int{2, 12}
 }
 
 func (x *InitializeAttributesRequest_NewSeason) GetSeasonId() int32 {
@@ -1070,7 +1694,13 @@ var File_proto_toyohr_v1_game_record_proto protoreflect.FileDescriptor
 
 const file_proto_toyohr_v1_game_record_proto_rawDesc = "" +
 	"\n" +
-	"!proto/toyohr/v1/game_record.proto\x12\x11nn.npln.toyohr.v1\x1a\x18proto/common/value.proto\"\xfb\f\n" +
+	"!proto/toyohr/v1/game_record.proto\x12\x11nn.npln.toyohr.v1\x1a\x18proto/common/value.proto\x1a\x1fproto/toyohr/v1/resources.proto\"\x89\x01\n" +
+	"\x1dCreateBankaraChallengeRequest\x12\x16\n" +
+	"\x06parent\x18\x01 \x01(\tR\x06parent\x12P\n" +
+	"\x11bankara_challenge\x18\x02 \x01(\v2#.nn.npln.toyohr.v1.BankaraChallengeR\x10bankaraChallenge\"\x9a\x01\n" +
+	"!CreateFestPowerMeasurementRequest\x12\x16\n" +
+	"\x06parent\x18\x01 \x01(\tR\x06parent\x12]\n" +
+	"\x16fest_power_measurement\x18\x02 \x01(\v2'.nn.npln.toyohr.v1.FestPowerMeasurementR\x14festPowerMeasurement\"\xfb\f\n" +
 	"\x1bInitializeAttributesRequest\x12\x12\n" +
 	"\x04user\x18\x01 \x01(\tR\x04user\x12'\n" +
 	"\x0finitialize_type\x18\x02 \x01(\tR\x0einitializeType\x12\x17\n" +
@@ -1143,14 +1773,54 @@ const file_proto_toyohr_v1_game_record_proto_rawDesc = "" +
 	"\tpage_size\x18\x03 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x04 \x01(\tR\tpageToken\"\x14\n" +
-	"\x12SelectTagsResponse2\x93\x03\n" +
+	"\x12SelectTagsResponse\"A\n" +
+	"\x11PrepareTagRequest\x12\x16\n" +
+	"\x06tenant\x18\x01 \x01(\tR\x06tenant\x12\x14\n" +
+	"\x05users\x18\x02 \x03(\tR\x05users\">\n" +
+	"\x12PrepareTagResponse\x12(\n" +
+	"\x03tag\x18\x01 \x01(\v2\x16.nn.npln.toyohr.v1.TagR\x03tag\"e\n" +
+	"%PrepareBankaraPowerMeasurementRequest\x12\x16\n" +
+	"\x06parent\x18\x01 \x01(\tR\x06parent\x12\x10\n" +
+	"\x03tag\x18\x02 \x01(\tR\x03tag\x12\x12\n" +
+	"\x04rule\x18\x03 \x01(\x05R\x04rule\"v\n" +
+	"&PrepareBankaraPowerMeasurementResponse\x12L\n" +
+	"\vmeasurement\x18\x01 \x01(\v2*.nn.npln.toyohr.v1.BankaraPowerMeasurementR\vmeasurement\"\x8d\x01\n" +
+	"$PrepareLeaguePowerMeasurementRequest\x12\x16\n" +
+	"\x06parent\x18\x01 \x01(\tR\x06parent\x12\x10\n" +
+	"\x03tag\x18\x02 \x01(\tR\x03tag\x12\x12\n" +
+	"\x04rule\x18\x03 \x01(\x05R\x04rule\x12'\n" +
+	"\x0fleague_schedule\x18\x04 \x01(\tR\x0eleagueSchedule\"t\n" +
+	"%PrepareLeaguePowerMeasurementResponse\x12K\n" +
+	"\vmeasurement\x18\x01 \x01(\v2).nn.npln.toyohr.v1.LeaguePowerMeasurementR\vmeasurement\"E\n" +
+	"\x12ResetUdemaeRequest\x12\x12\n" +
+	"\x04user\x18\x01 \x01(\tR\x04user\x12\x1b\n" +
+	"\tseason_id\x18\x02 \x01(\x05R\bseasonId\"\x83\x01\n" +
+	"\x13ResetUdemaeResponse\x12\x16\n" +
+	"\x06udemae\x18\x01 \x01(\x05R\x06udemae\x128\n" +
 	"\n" +
-	"GameRecord\x12w\n" +
-	"\x14InitializeAttributes\x12..nn.npln.toyohr.v1.InitializeAttributesRequest\x1a/.nn.npln.toyohr.v1.InitializeAttributesResponse\x12b\n" +
-	"\rInitializeTag\x12'.nn.npln.toyohr.v1.InitializeTagRequest\x1a(.nn.npln.toyohr.v1.InitializeTagResponse\x12M\n" +
+	"attributes\x18\x02 \x01(\v2\x18.nn.npln.common.MapValueR\n" +
+	"attributes\x12\x1a\n" +
+	"\bdocument\x18\x03 \x01(\tR\bdocument\"W\n" +
+	"$PrepareWeaponPowerMeasurementRequest\x12\x12\n" +
+	"\x04user\x18\x01 \x01(\tR\x04user\x12\x1b\n" +
+	"\tweapon_id\x18\x02 \x01(\x05R\bweaponId\"t\n" +
+	"%PrepareWeaponPowerMeasurementResponse\x12K\n" +
+	"\vmeasurement\x18\x01 \x01(\v2).nn.npln.toyohr.v1.WeaponPowerMeasurementR\vmeasurement2\xfc\t\n" +
+	"\n" +
+	"GameRecord\x12o\n" +
+	"\x16CreateBankaraChallenge\x120.nn.npln.toyohr.v1.CreateBankaraChallengeRequest\x1a#.nn.npln.toyohr.v1.BankaraChallenge\x12w\n" +
+	"\x14InitializeAttributes\x12..nn.npln.toyohr.v1.InitializeAttributesRequest\x1a/.nn.npln.toyohr.v1.InitializeAttributesResponse\x12{\n" +
+	"\x1aCreateFestPowerMeasurement\x124.nn.npln.toyohr.v1.CreateFestPowerMeasurementRequest\x1a'.nn.npln.toyohr.v1.FestPowerMeasurement\x12b\n" +
+	"\rInitializeTag\x12'.nn.npln.toyohr.v1.InitializeTagRequest\x1a(.nn.npln.toyohr.v1.InitializeTagResponse\x12Y\n" +
+	"\n" +
+	"PrepareTag\x12$.nn.npln.toyohr.v1.PrepareTagRequest\x1a%.nn.npln.toyohr.v1.PrepareTagResponse\x12M\n" +
 	"\x06GetTag\x12 .nn.npln.toyohr.v1.GetTagRequest\x1a!.nn.npln.toyohr.v1.GetTagResponse\x12Y\n" +
 	"\n" +
-	"SelectTags\x12$.nn.npln.toyohr.v1.SelectTagsRequest\x1a%.nn.npln.toyohr.v1.SelectTagsResponseB0Z.github.com/openpak/npln/proto/toyohr/v1;toyohrb\x06proto3"
+	"SelectTags\x12$.nn.npln.toyohr.v1.SelectTagsRequest\x1a%.nn.npln.toyohr.v1.SelectTagsResponse\x12\x95\x01\n" +
+	"\x1ePrepareBankaraPowerMeasurement\x128.nn.npln.toyohr.v1.PrepareBankaraPowerMeasurementRequest\x1a9.nn.npln.toyohr.v1.PrepareBankaraPowerMeasurementResponse\x12\x92\x01\n" +
+	"\x1dPrepareLeaguePowerMeasurement\x127.nn.npln.toyohr.v1.PrepareLeaguePowerMeasurementRequest\x1a8.nn.npln.toyohr.v1.PrepareLeaguePowerMeasurementResponse\x12\\\n" +
+	"\vResetUdemae\x12%.nn.npln.toyohr.v1.ResetUdemaeRequest\x1a&.nn.npln.toyohr.v1.ResetUdemaeResponse\x12\x92\x01\n" +
+	"\x1dPrepareWeaponPowerMeasurement\x127.nn.npln.toyohr.v1.PrepareWeaponPowerMeasurementRequest\x1a8.nn.npln.toyohr.v1.PrepareWeaponPowerMeasurementResponseB0Z.github.com/openpak/npln/proto/toyohr/v1;toyohrb\x06proto3"
 
 var (
 	file_proto_toyohr_v1_game_record_proto_rawDescOnce sync.Once
@@ -1164,59 +1834,98 @@ func file_proto_toyohr_v1_game_record_proto_rawDescGZIP() []byte {
 	return file_proto_toyohr_v1_game_record_proto_rawDescData
 }
 
-var file_proto_toyohr_v1_game_record_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_proto_toyohr_v1_game_record_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_proto_toyohr_v1_game_record_proto_goTypes = []any{
-	(*InitializeAttributesRequest)(nil),             // 0: nn.npln.toyohr.v1.InitializeAttributesRequest
-	(*InitializeAttributesResponse)(nil),            // 1: nn.npln.toyohr.v1.InitializeAttributesResponse
-	(*InitializeTagRequest)(nil),                    // 2: nn.npln.toyohr.v1.InitializeTagRequest
-	(*InitializeTagResponse)(nil),                   // 3: nn.npln.toyohr.v1.InitializeTagResponse
-	(*GetTagRequest)(nil),                           // 4: nn.npln.toyohr.v1.GetTagRequest
-	(*GetTagResponse)(nil),                          // 5: nn.npln.toyohr.v1.GetTagResponse
-	(*SelectTagsRequest)(nil),                       // 6: nn.npln.toyohr.v1.SelectTagsRequest
-	(*SelectTagsResponse)(nil),                      // 7: nn.npln.toyohr.v1.SelectTagsResponse
-	(*InitializeAttributesRequest_InitialVs)(nil),   // 8: nn.npln.toyohr.v1.InitializeAttributesRequest.InitialVs
-	(*InitializeAttributesRequest_Area)(nil),        // 9: nn.npln.toyohr.v1.InitializeAttributesRequest.Area
-	(*InitializeAttributesRequest_Lift)(nil),        // 10: nn.npln.toyohr.v1.InitializeAttributesRequest.Lift
-	(*InitializeAttributesRequest_Goal)(nil),        // 11: nn.npln.toyohr.v1.InitializeAttributesRequest.Goal
-	(*InitializeAttributesRequest_Clam)(nil),        // 12: nn.npln.toyohr.v1.InitializeAttributesRequest.Clam
-	(*InitializeAttributesRequest_XPowerArea)(nil),  // 13: nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerArea
-	(*InitializeAttributesRequest_XPowerLift)(nil),  // 14: nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerLift
-	(*InitializeAttributesRequest_XPowerGoal)(nil),  // 15: nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerGoal
-	(*InitializeAttributesRequest_XPowerClam)(nil),  // 16: nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerClam
-	(*InitializeAttributesRequest_InitialCoop)(nil), // 17: nn.npln.toyohr.v1.InitializeAttributesRequest.InitialCoop
-	(*InitializeAttributesRequest_CoopShift)(nil),   // 18: nn.npln.toyohr.v1.InitializeAttributesRequest.CoopShift
-	(*InitializeAttributesRequest_CoopGrade)(nil),   // 19: nn.npln.toyohr.v1.InitializeAttributesRequest.CoopGrade
-	(*InitializeAttributesRequest_NewSeason)(nil),   // 20: nn.npln.toyohr.v1.InitializeAttributesRequest.NewSeason
-	(*common.MapValue)(nil),                         // 21: nn.npln.common.MapValue
+	(*CreateBankaraChallengeRequest)(nil),           // 0: nn.npln.toyohr.v1.CreateBankaraChallengeRequest
+	(*CreateFestPowerMeasurementRequest)(nil),       // 1: nn.npln.toyohr.v1.CreateFestPowerMeasurementRequest
+	(*InitializeAttributesRequest)(nil),             // 2: nn.npln.toyohr.v1.InitializeAttributesRequest
+	(*InitializeAttributesResponse)(nil),            // 3: nn.npln.toyohr.v1.InitializeAttributesResponse
+	(*InitializeTagRequest)(nil),                    // 4: nn.npln.toyohr.v1.InitializeTagRequest
+	(*InitializeTagResponse)(nil),                   // 5: nn.npln.toyohr.v1.InitializeTagResponse
+	(*GetTagRequest)(nil),                           // 6: nn.npln.toyohr.v1.GetTagRequest
+	(*GetTagResponse)(nil),                          // 7: nn.npln.toyohr.v1.GetTagResponse
+	(*SelectTagsRequest)(nil),                       // 8: nn.npln.toyohr.v1.SelectTagsRequest
+	(*SelectTagsResponse)(nil),                      // 9: nn.npln.toyohr.v1.SelectTagsResponse
+	(*PrepareTagRequest)(nil),                       // 10: nn.npln.toyohr.v1.PrepareTagRequest
+	(*PrepareTagResponse)(nil),                      // 11: nn.npln.toyohr.v1.PrepareTagResponse
+	(*PrepareBankaraPowerMeasurementRequest)(nil),   // 12: nn.npln.toyohr.v1.PrepareBankaraPowerMeasurementRequest
+	(*PrepareBankaraPowerMeasurementResponse)(nil),  // 13: nn.npln.toyohr.v1.PrepareBankaraPowerMeasurementResponse
+	(*PrepareLeaguePowerMeasurementRequest)(nil),    // 14: nn.npln.toyohr.v1.PrepareLeaguePowerMeasurementRequest
+	(*PrepareLeaguePowerMeasurementResponse)(nil),   // 15: nn.npln.toyohr.v1.PrepareLeaguePowerMeasurementResponse
+	(*ResetUdemaeRequest)(nil),                      // 16: nn.npln.toyohr.v1.ResetUdemaeRequest
+	(*ResetUdemaeResponse)(nil),                     // 17: nn.npln.toyohr.v1.ResetUdemaeResponse
+	(*PrepareWeaponPowerMeasurementRequest)(nil),    // 18: nn.npln.toyohr.v1.PrepareWeaponPowerMeasurementRequest
+	(*PrepareWeaponPowerMeasurementResponse)(nil),   // 19: nn.npln.toyohr.v1.PrepareWeaponPowerMeasurementResponse
+	(*InitializeAttributesRequest_InitialVs)(nil),   // 20: nn.npln.toyohr.v1.InitializeAttributesRequest.InitialVs
+	(*InitializeAttributesRequest_Area)(nil),        // 21: nn.npln.toyohr.v1.InitializeAttributesRequest.Area
+	(*InitializeAttributesRequest_Lift)(nil),        // 22: nn.npln.toyohr.v1.InitializeAttributesRequest.Lift
+	(*InitializeAttributesRequest_Goal)(nil),        // 23: nn.npln.toyohr.v1.InitializeAttributesRequest.Goal
+	(*InitializeAttributesRequest_Clam)(nil),        // 24: nn.npln.toyohr.v1.InitializeAttributesRequest.Clam
+	(*InitializeAttributesRequest_XPowerArea)(nil),  // 25: nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerArea
+	(*InitializeAttributesRequest_XPowerLift)(nil),  // 26: nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerLift
+	(*InitializeAttributesRequest_XPowerGoal)(nil),  // 27: nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerGoal
+	(*InitializeAttributesRequest_XPowerClam)(nil),  // 28: nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerClam
+	(*InitializeAttributesRequest_InitialCoop)(nil), // 29: nn.npln.toyohr.v1.InitializeAttributesRequest.InitialCoop
+	(*InitializeAttributesRequest_CoopShift)(nil),   // 30: nn.npln.toyohr.v1.InitializeAttributesRequest.CoopShift
+	(*InitializeAttributesRequest_CoopGrade)(nil),   // 31: nn.npln.toyohr.v1.InitializeAttributesRequest.CoopGrade
+	(*InitializeAttributesRequest_NewSeason)(nil),   // 32: nn.npln.toyohr.v1.InitializeAttributesRequest.NewSeason
+	(*BankaraChallenge)(nil),                        // 33: nn.npln.toyohr.v1.BankaraChallenge
+	(*FestPowerMeasurement)(nil),                    // 34: nn.npln.toyohr.v1.FestPowerMeasurement
+	(*common.MapValue)(nil),                         // 35: nn.npln.common.MapValue
+	(*Tag)(nil),                                     // 36: nn.npln.toyohr.v1.Tag
+	(*BankaraPowerMeasurement)(nil),                 // 37: nn.npln.toyohr.v1.BankaraPowerMeasurement
+	(*LeaguePowerMeasurement)(nil),                  // 38: nn.npln.toyohr.v1.LeaguePowerMeasurement
+	(*WeaponPowerMeasurement)(nil),                  // 39: nn.npln.toyohr.v1.WeaponPowerMeasurement
 }
 var file_proto_toyohr_v1_game_record_proto_depIdxs = []int32{
-	8,  // 0: nn.npln.toyohr.v1.InitializeAttributesRequest.initial_vs:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.InitialVs
-	9,  // 1: nn.npln.toyohr.v1.InitializeAttributesRequest.area:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.Area
-	10, // 2: nn.npln.toyohr.v1.InitializeAttributesRequest.lift:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.Lift
-	11, // 3: nn.npln.toyohr.v1.InitializeAttributesRequest.goal:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.Goal
-	12, // 4: nn.npln.toyohr.v1.InitializeAttributesRequest.clam:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.Clam
-	13, // 5: nn.npln.toyohr.v1.InitializeAttributesRequest.x_power_area:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerArea
-	14, // 6: nn.npln.toyohr.v1.InitializeAttributesRequest.x_power_lift:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerLift
-	15, // 7: nn.npln.toyohr.v1.InitializeAttributesRequest.x_power_goal:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerGoal
-	16, // 8: nn.npln.toyohr.v1.InitializeAttributesRequest.x_power_clam:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerClam
-	17, // 9: nn.npln.toyohr.v1.InitializeAttributesRequest.initial_coop:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.InitialCoop
-	18, // 10: nn.npln.toyohr.v1.InitializeAttributesRequest.coop_shift:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.CoopShift
-	19, // 11: nn.npln.toyohr.v1.InitializeAttributesRequest.coop_grade:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.CoopGrade
-	20, // 12: nn.npln.toyohr.v1.InitializeAttributesRequest.new_season:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.NewSeason
-	21, // 13: nn.npln.toyohr.v1.InitializeAttributesResponse.attributes:type_name -> nn.npln.common.MapValue
-	0,  // 14: nn.npln.toyohr.v1.GameRecord.InitializeAttributes:input_type -> nn.npln.toyohr.v1.InitializeAttributesRequest
-	2,  // 15: nn.npln.toyohr.v1.GameRecord.InitializeTag:input_type -> nn.npln.toyohr.v1.InitializeTagRequest
-	4,  // 16: nn.npln.toyohr.v1.GameRecord.GetTag:input_type -> nn.npln.toyohr.v1.GetTagRequest
-	6,  // 17: nn.npln.toyohr.v1.GameRecord.SelectTags:input_type -> nn.npln.toyohr.v1.SelectTagsRequest
-	1,  // 18: nn.npln.toyohr.v1.GameRecord.InitializeAttributes:output_type -> nn.npln.toyohr.v1.InitializeAttributesResponse
-	3,  // 19: nn.npln.toyohr.v1.GameRecord.InitializeTag:output_type -> nn.npln.toyohr.v1.InitializeTagResponse
-	5,  // 20: nn.npln.toyohr.v1.GameRecord.GetTag:output_type -> nn.npln.toyohr.v1.GetTagResponse
-	7,  // 21: nn.npln.toyohr.v1.GameRecord.SelectTags:output_type -> nn.npln.toyohr.v1.SelectTagsResponse
-	18, // [18:22] is the sub-list for method output_type
-	14, // [14:18] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	33, // 0: nn.npln.toyohr.v1.CreateBankaraChallengeRequest.bankara_challenge:type_name -> nn.npln.toyohr.v1.BankaraChallenge
+	34, // 1: nn.npln.toyohr.v1.CreateFestPowerMeasurementRequest.fest_power_measurement:type_name -> nn.npln.toyohr.v1.FestPowerMeasurement
+	20, // 2: nn.npln.toyohr.v1.InitializeAttributesRequest.initial_vs:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.InitialVs
+	21, // 3: nn.npln.toyohr.v1.InitializeAttributesRequest.area:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.Area
+	22, // 4: nn.npln.toyohr.v1.InitializeAttributesRequest.lift:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.Lift
+	23, // 5: nn.npln.toyohr.v1.InitializeAttributesRequest.goal:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.Goal
+	24, // 6: nn.npln.toyohr.v1.InitializeAttributesRequest.clam:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.Clam
+	25, // 7: nn.npln.toyohr.v1.InitializeAttributesRequest.x_power_area:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerArea
+	26, // 8: nn.npln.toyohr.v1.InitializeAttributesRequest.x_power_lift:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerLift
+	27, // 9: nn.npln.toyohr.v1.InitializeAttributesRequest.x_power_goal:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerGoal
+	28, // 10: nn.npln.toyohr.v1.InitializeAttributesRequest.x_power_clam:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.XPowerClam
+	29, // 11: nn.npln.toyohr.v1.InitializeAttributesRequest.initial_coop:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.InitialCoop
+	30, // 12: nn.npln.toyohr.v1.InitializeAttributesRequest.coop_shift:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.CoopShift
+	31, // 13: nn.npln.toyohr.v1.InitializeAttributesRequest.coop_grade:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.CoopGrade
+	32, // 14: nn.npln.toyohr.v1.InitializeAttributesRequest.new_season:type_name -> nn.npln.toyohr.v1.InitializeAttributesRequest.NewSeason
+	35, // 15: nn.npln.toyohr.v1.InitializeAttributesResponse.attributes:type_name -> nn.npln.common.MapValue
+	36, // 16: nn.npln.toyohr.v1.PrepareTagResponse.tag:type_name -> nn.npln.toyohr.v1.Tag
+	37, // 17: nn.npln.toyohr.v1.PrepareBankaraPowerMeasurementResponse.measurement:type_name -> nn.npln.toyohr.v1.BankaraPowerMeasurement
+	38, // 18: nn.npln.toyohr.v1.PrepareLeaguePowerMeasurementResponse.measurement:type_name -> nn.npln.toyohr.v1.LeaguePowerMeasurement
+	35, // 19: nn.npln.toyohr.v1.ResetUdemaeResponse.attributes:type_name -> nn.npln.common.MapValue
+	39, // 20: nn.npln.toyohr.v1.PrepareWeaponPowerMeasurementResponse.measurement:type_name -> nn.npln.toyohr.v1.WeaponPowerMeasurement
+	0,  // 21: nn.npln.toyohr.v1.GameRecord.CreateBankaraChallenge:input_type -> nn.npln.toyohr.v1.CreateBankaraChallengeRequest
+	2,  // 22: nn.npln.toyohr.v1.GameRecord.InitializeAttributes:input_type -> nn.npln.toyohr.v1.InitializeAttributesRequest
+	1,  // 23: nn.npln.toyohr.v1.GameRecord.CreateFestPowerMeasurement:input_type -> nn.npln.toyohr.v1.CreateFestPowerMeasurementRequest
+	4,  // 24: nn.npln.toyohr.v1.GameRecord.InitializeTag:input_type -> nn.npln.toyohr.v1.InitializeTagRequest
+	10, // 25: nn.npln.toyohr.v1.GameRecord.PrepareTag:input_type -> nn.npln.toyohr.v1.PrepareTagRequest
+	6,  // 26: nn.npln.toyohr.v1.GameRecord.GetTag:input_type -> nn.npln.toyohr.v1.GetTagRequest
+	8,  // 27: nn.npln.toyohr.v1.GameRecord.SelectTags:input_type -> nn.npln.toyohr.v1.SelectTagsRequest
+	12, // 28: nn.npln.toyohr.v1.GameRecord.PrepareBankaraPowerMeasurement:input_type -> nn.npln.toyohr.v1.PrepareBankaraPowerMeasurementRequest
+	14, // 29: nn.npln.toyohr.v1.GameRecord.PrepareLeaguePowerMeasurement:input_type -> nn.npln.toyohr.v1.PrepareLeaguePowerMeasurementRequest
+	16, // 30: nn.npln.toyohr.v1.GameRecord.ResetUdemae:input_type -> nn.npln.toyohr.v1.ResetUdemaeRequest
+	18, // 31: nn.npln.toyohr.v1.GameRecord.PrepareWeaponPowerMeasurement:input_type -> nn.npln.toyohr.v1.PrepareWeaponPowerMeasurementRequest
+	33, // 32: nn.npln.toyohr.v1.GameRecord.CreateBankaraChallenge:output_type -> nn.npln.toyohr.v1.BankaraChallenge
+	3,  // 33: nn.npln.toyohr.v1.GameRecord.InitializeAttributes:output_type -> nn.npln.toyohr.v1.InitializeAttributesResponse
+	34, // 34: nn.npln.toyohr.v1.GameRecord.CreateFestPowerMeasurement:output_type -> nn.npln.toyohr.v1.FestPowerMeasurement
+	5,  // 35: nn.npln.toyohr.v1.GameRecord.InitializeTag:output_type -> nn.npln.toyohr.v1.InitializeTagResponse
+	11, // 36: nn.npln.toyohr.v1.GameRecord.PrepareTag:output_type -> nn.npln.toyohr.v1.PrepareTagResponse
+	7,  // 37: nn.npln.toyohr.v1.GameRecord.GetTag:output_type -> nn.npln.toyohr.v1.GetTagResponse
+	9,  // 38: nn.npln.toyohr.v1.GameRecord.SelectTags:output_type -> nn.npln.toyohr.v1.SelectTagsResponse
+	13, // 39: nn.npln.toyohr.v1.GameRecord.PrepareBankaraPowerMeasurement:output_type -> nn.npln.toyohr.v1.PrepareBankaraPowerMeasurementResponse
+	15, // 40: nn.npln.toyohr.v1.GameRecord.PrepareLeaguePowerMeasurement:output_type -> nn.npln.toyohr.v1.PrepareLeaguePowerMeasurementResponse
+	17, // 41: nn.npln.toyohr.v1.GameRecord.ResetUdemae:output_type -> nn.npln.toyohr.v1.ResetUdemaeResponse
+	19, // 42: nn.npln.toyohr.v1.GameRecord.PrepareWeaponPowerMeasurement:output_type -> nn.npln.toyohr.v1.PrepareWeaponPowerMeasurementResponse
+	32, // [32:43] is the sub-list for method output_type
+	21, // [21:32] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_proto_toyohr_v1_game_record_proto_init() }
@@ -1224,13 +1933,14 @@ func file_proto_toyohr_v1_game_record_proto_init() {
 	if File_proto_toyohr_v1_game_record_proto != nil {
 		return
 	}
+	file_proto_toyohr_v1_resources_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_toyohr_v1_game_record_proto_rawDesc), len(file_proto_toyohr_v1_game_record_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

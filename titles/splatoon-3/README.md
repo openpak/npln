@@ -4,12 +4,23 @@ NPLN game server for **Splatoon 3** (`0100C2500FC20000`) on Nintendo Switch. NPL
 transport family as [`stardew-valley`](../stardew-valley), a much larger service surface, and far
 less of it observed.
 
-It starts, terminates TLS on the Splatoon 3 NPLN tenant port, and answers
-`nn.npln.auth.v1.Auth`, `nn.npln.friends.v1.Friends`, `nn.npln.friends.v1.PresenceService`,
+It starts, terminates TLS on the Splatoon 3 NPLN tenant port, and implements all 77 RPCs invoked by
+Splatoon 3 v11.3.0 across `nn.npln.auth.v1.Auth`, `nn.npln.auth.v1.UserService`,
+`nn.npln.friends.v1.Friends`, `nn.npln.friends.v1.PresenceService` (with immediate friend-state push),
 `nn.npln.toyohr.v1.Schedule` (Normal VS, Co-op Big Run & Eggstra Work, Challenges `LeagueSchedule`, Seasons),
-`nn.npln.toyohr.v1.FestService`, `nn.npln.toyohr.v1.GameRecord` (including Challenge tag RPCs),
-`nn.npln.toyohr.v1.CoopScenario`, `nn.npln.ugcstore.v1.Ugcstore`, `CloudSave`, `UserScreening`, `LobbyMessaging`,
-`Locker`, and `Canola`, logging any remaining method as `UNIMPLEMENTED`. Matchmaking, game sessions, gamesync, and `Referee` verdict dispatch are handled by the shared Stardew/Pia layer; other unimplemented `toyohr` RPCs are logged.
+`nn.npln.toyohr.v1.FestService` (including `SelectFestBreakingNews`),
+`nn.npln.toyohr.v1.GameRecord` (Anarchy/X-Power/Co-op `InitializeAttributes`, `CreateBankaraChallenge`,
+`CreateFestPowerMeasurement`, `PrepareBankaraPowerMeasurement`, `PrepareLeaguePowerMeasurement`,
+`PrepareWeaponPowerMeasurement`, `ResetUdemae`, `PrepareTag`/`InitializeTag`/`GetTag`/`SelectTags`),
+`nn.npln.toyohr.v1.Replay` (`RegisterDocument`, `ResolveReplayCode`, `FulfillReservations`),
+`nn.npln.toyohr.v1.CoopScenario`, `nn.npln.toyohr.v1.Locker` & `Canola` (persistent plaza index and
+deduplicated `IkasuDocument` "Fresh!" votes), `nn.npln.toyohr.v1.CloudSave`, `UserScreening`,
+`LobbyMessaging`, `nn.npln.ugcstore.v1.Ugcstore` (`RunQuery`, `IssueAttachmentUri`, `BulkIssueAttachmentUri`,
+short aliases, `ReadMask`) & `Screening`, `nn.npln.leaderboard.v1.LeaderboardService`, and
+`nn.npln.globalcounter.v1.GlobalCounterService`. Matchmaking (8-player VS/Anarchy/X/Fest/Challenge,
+4-player Co-op, 10-player Private, 2-player Tableturf, multi-user party tickets), game sessions,
+gamesync, and `Referee` verdict dispatch (standard 4v4, Tricolor 2/4/2, and Co-op team1) are handled
+by the shared NPLN layer.
 
 What the title actually requires is now documented rather than guessed:
 [`docs/design.md`](docs/design.md) is the plan, [`docs/provenance.md`](docs/provenance.md) is the
@@ -80,20 +91,28 @@ This project is not affiliated with or endorsed by Nintendo, Splatoon 3's publis
 original service provider. It contains no proprietary game code, assets, SDK material, binaries,
 certificates, keys, firmware, extracted files, credentials, or raw packet captures.
 
-## Drawing posts
+## Drawing posts, lockers, and replays
 
 The share applet sends a screenshot to OpenVerse. The game then calls
-`Ugcstore/IssueUploadUri` for a separate attachment. Run nx-share v0.1.4 or later
-with access to this title's internal HTTP listener. Keep that listener private.
-The console uses the existing retail share hostname for the upload.
+`Ugcstore/IssueUploadUri` for a separate attachment. Run `nx-share` v0.1.6 or later
+with access to this title's internal HTTP listener (`HEALTH_LISTEN`) so both
+attachment uploads (`/_openpak/s3/<token>`) and downloads (`/_openpak/s3/dl/<token>`
+minted by `IssueAttachmentUri` / `BulkIssueAttachmentUri`) work end to end. Keep that
+listener private. The console uses the existing retail share hostname for both.
 
 The title accepts non-resumable uploads up to 256 KiB. URLs expire after five
 minutes. A successful document commit consumes the URL and saves the attachment
 with the player's UGC data. Pending uploads are lost on restart. Attachment
-storage is limited to 2 MiB per player and 64 MiB per store. Canola picture
-posts use a UUID in place of a user path. The first successful write binds
-that post to its creator. Only that account may import its upload or change
-the post. Erasing the account removes the post, ownership record and drawing.
+storage is limited to 2 MiB per player and 64 MiB per store. Plaza collections
+(`picturePosts`, `deckPosts`, `lockerPosts`, `photoPosts`) use a UUID in place of a
+user path; the first successful write binds the document to its creator. Only that
+account may import its upload or modify the document. `Locker` and `Canola` index
+registered documents persistently, prioritize friends on `SelectDocuments`, and
+mirror deduplicated `IkasuDocument` ("Fresh!") counts onto the live UGC document.
+`Replay` mints deterministic 16-character `R...` replay codes and serves
+`ResolveReplayCode` and `FulfillReservations`. Erasing an account removes its posts,
+ownership records, attachments, replay codes, votes, leaderboard scores, and global
+counter holder records.
 
 Clearing an absent attachment on the caller's own Side Order stats succeeds
 so the rest of the batch can commit. Other missing
@@ -101,5 +120,4 @@ attachments rejected by `UnsetAttachment` (`force=false`) return Nintendo's
 `NError` not-found detail, and rejected `CommitDocuments` operations log the
 operation index, kind, user-redacted path, and rejection reason without payload
 values or user IDs alongside the structured `[ANOMALY] code=splat3_ugc_commit_rejected sev=warn audience=dev`
-marker for main log aggregation. The plaza selection service still returns an empty list. A
-post on OpenVerse does not establish that the drawing appeared in the plaza.
+marker for main log aggregation.

@@ -40,6 +40,16 @@ func (f *fest) SelectFestSchedule(ctx context.Context, req *toyohrpb.SelectFestS
 	return &toyohrpb.SelectFestScheduleResponse{Schedule: d.schedule(tenantFromCtx(ctx), req.GetTarget())}, nil
 }
 
+func (f *fest) SelectFestBreakingNews(ctx context.Context, req *toyohrpb.SelectFestBreakingNewsRequest) (*toyohrpb.SelectFestBreakingNewsResponse, error) {
+	if callerUID(ctx) == "" {
+		return nil, status.Error(codes.Unauthenticated, "no bearer token for this call")
+	}
+	fid := festOfEntryName(req.GetParent())
+	items := Fests.BreakingNews(tenantFromCtx(ctx), fid)
+	log.Printf("[Fest] SelectFestBreakingNews fest=%q -> %d", short(fid), len(items))
+	return &toyohrpb.SelectFestBreakingNewsResponse{BreakingNews: items}, nil
+}
+
 func (f *fest) CreateFestEntry(ctx context.Context, req *toyohrpb.CreateFestEntryRequest) (*toyohrpb.FestEntry, error) {
 	id := lastSeg(req.GetParent())
 	d := Fests.byID(id)

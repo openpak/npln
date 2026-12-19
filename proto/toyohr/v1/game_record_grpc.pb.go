@@ -19,20 +19,34 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	GameRecord_InitializeAttributes_FullMethodName = "/nn.npln.toyohr.v1.GameRecord/InitializeAttributes"
-	GameRecord_InitializeTag_FullMethodName        = "/nn.npln.toyohr.v1.GameRecord/InitializeTag"
-	GameRecord_GetTag_FullMethodName               = "/nn.npln.toyohr.v1.GameRecord/GetTag"
-	GameRecord_SelectTags_FullMethodName           = "/nn.npln.toyohr.v1.GameRecord/SelectTags"
+	GameRecord_CreateBankaraChallenge_FullMethodName         = "/nn.npln.toyohr.v1.GameRecord/CreateBankaraChallenge"
+	GameRecord_InitializeAttributes_FullMethodName           = "/nn.npln.toyohr.v1.GameRecord/InitializeAttributes"
+	GameRecord_CreateFestPowerMeasurement_FullMethodName     = "/nn.npln.toyohr.v1.GameRecord/CreateFestPowerMeasurement"
+	GameRecord_InitializeTag_FullMethodName                  = "/nn.npln.toyohr.v1.GameRecord/InitializeTag"
+	GameRecord_PrepareTag_FullMethodName                     = "/nn.npln.toyohr.v1.GameRecord/PrepareTag"
+	GameRecord_GetTag_FullMethodName                         = "/nn.npln.toyohr.v1.GameRecord/GetTag"
+	GameRecord_SelectTags_FullMethodName                     = "/nn.npln.toyohr.v1.GameRecord/SelectTags"
+	GameRecord_PrepareBankaraPowerMeasurement_FullMethodName = "/nn.npln.toyohr.v1.GameRecord/PrepareBankaraPowerMeasurement"
+	GameRecord_PrepareLeaguePowerMeasurement_FullMethodName  = "/nn.npln.toyohr.v1.GameRecord/PrepareLeaguePowerMeasurement"
+	GameRecord_ResetUdemae_FullMethodName                    = "/nn.npln.toyohr.v1.GameRecord/ResetUdemae"
+	GameRecord_PrepareWeaponPowerMeasurement_FullMethodName  = "/nn.npln.toyohr.v1.GameRecord/PrepareWeaponPowerMeasurement"
 )
 
 // GameRecordClient is the client API for GameRecord service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type GameRecordClient interface {
+	CreateBankaraChallenge(ctx context.Context, in *CreateBankaraChallengeRequest, opts ...grpc.CallOption) (*BankaraChallenge, error)
 	InitializeAttributes(ctx context.Context, in *InitializeAttributesRequest, opts ...grpc.CallOption) (*InitializeAttributesResponse, error)
+	CreateFestPowerMeasurement(ctx context.Context, in *CreateFestPowerMeasurementRequest, opts ...grpc.CallOption) (*FestPowerMeasurement, error)
 	InitializeTag(ctx context.Context, in *InitializeTagRequest, opts ...grpc.CallOption) (*InitializeTagResponse, error)
+	PrepareTag(ctx context.Context, in *PrepareTagRequest, opts ...grpc.CallOption) (*PrepareTagResponse, error)
 	GetTag(ctx context.Context, in *GetTagRequest, opts ...grpc.CallOption) (*GetTagResponse, error)
 	SelectTags(ctx context.Context, in *SelectTagsRequest, opts ...grpc.CallOption) (*SelectTagsResponse, error)
+	PrepareBankaraPowerMeasurement(ctx context.Context, in *PrepareBankaraPowerMeasurementRequest, opts ...grpc.CallOption) (*PrepareBankaraPowerMeasurementResponse, error)
+	PrepareLeaguePowerMeasurement(ctx context.Context, in *PrepareLeaguePowerMeasurementRequest, opts ...grpc.CallOption) (*PrepareLeaguePowerMeasurementResponse, error)
+	ResetUdemae(ctx context.Context, in *ResetUdemaeRequest, opts ...grpc.CallOption) (*ResetUdemaeResponse, error)
+	PrepareWeaponPowerMeasurement(ctx context.Context, in *PrepareWeaponPowerMeasurementRequest, opts ...grpc.CallOption) (*PrepareWeaponPowerMeasurementResponse, error)
 }
 
 type gameRecordClient struct {
@@ -41,6 +55,16 @@ type gameRecordClient struct {
 
 func NewGameRecordClient(cc grpc.ClientConnInterface) GameRecordClient {
 	return &gameRecordClient{cc}
+}
+
+func (c *gameRecordClient) CreateBankaraChallenge(ctx context.Context, in *CreateBankaraChallengeRequest, opts ...grpc.CallOption) (*BankaraChallenge, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BankaraChallenge)
+	err := c.cc.Invoke(ctx, GameRecord_CreateBankaraChallenge_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *gameRecordClient) InitializeAttributes(ctx context.Context, in *InitializeAttributesRequest, opts ...grpc.CallOption) (*InitializeAttributesResponse, error) {
@@ -53,10 +77,30 @@ func (c *gameRecordClient) InitializeAttributes(ctx context.Context, in *Initial
 	return out, nil
 }
 
+func (c *gameRecordClient) CreateFestPowerMeasurement(ctx context.Context, in *CreateFestPowerMeasurementRequest, opts ...grpc.CallOption) (*FestPowerMeasurement, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FestPowerMeasurement)
+	err := c.cc.Invoke(ctx, GameRecord_CreateFestPowerMeasurement_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *gameRecordClient) InitializeTag(ctx context.Context, in *InitializeTagRequest, opts ...grpc.CallOption) (*InitializeTagResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(InitializeTagResponse)
 	err := c.cc.Invoke(ctx, GameRecord_InitializeTag_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gameRecordClient) PrepareTag(ctx context.Context, in *PrepareTagRequest, opts ...grpc.CallOption) (*PrepareTagResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PrepareTagResponse)
+	err := c.cc.Invoke(ctx, GameRecord_PrepareTag_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -83,14 +127,61 @@ func (c *gameRecordClient) SelectTags(ctx context.Context, in *SelectTagsRequest
 	return out, nil
 }
 
+func (c *gameRecordClient) PrepareBankaraPowerMeasurement(ctx context.Context, in *PrepareBankaraPowerMeasurementRequest, opts ...grpc.CallOption) (*PrepareBankaraPowerMeasurementResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PrepareBankaraPowerMeasurementResponse)
+	err := c.cc.Invoke(ctx, GameRecord_PrepareBankaraPowerMeasurement_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gameRecordClient) PrepareLeaguePowerMeasurement(ctx context.Context, in *PrepareLeaguePowerMeasurementRequest, opts ...grpc.CallOption) (*PrepareLeaguePowerMeasurementResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PrepareLeaguePowerMeasurementResponse)
+	err := c.cc.Invoke(ctx, GameRecord_PrepareLeaguePowerMeasurement_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gameRecordClient) ResetUdemae(ctx context.Context, in *ResetUdemaeRequest, opts ...grpc.CallOption) (*ResetUdemaeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResetUdemaeResponse)
+	err := c.cc.Invoke(ctx, GameRecord_ResetUdemae_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gameRecordClient) PrepareWeaponPowerMeasurement(ctx context.Context, in *PrepareWeaponPowerMeasurementRequest, opts ...grpc.CallOption) (*PrepareWeaponPowerMeasurementResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PrepareWeaponPowerMeasurementResponse)
+	err := c.cc.Invoke(ctx, GameRecord_PrepareWeaponPowerMeasurement_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // GameRecordServer is the server API for GameRecord service.
 // All implementations must embed UnimplementedGameRecordServer
 // for forward compatibility.
 type GameRecordServer interface {
+	CreateBankaraChallenge(context.Context, *CreateBankaraChallengeRequest) (*BankaraChallenge, error)
 	InitializeAttributes(context.Context, *InitializeAttributesRequest) (*InitializeAttributesResponse, error)
+	CreateFestPowerMeasurement(context.Context, *CreateFestPowerMeasurementRequest) (*FestPowerMeasurement, error)
 	InitializeTag(context.Context, *InitializeTagRequest) (*InitializeTagResponse, error)
+	PrepareTag(context.Context, *PrepareTagRequest) (*PrepareTagResponse, error)
 	GetTag(context.Context, *GetTagRequest) (*GetTagResponse, error)
 	SelectTags(context.Context, *SelectTagsRequest) (*SelectTagsResponse, error)
+	PrepareBankaraPowerMeasurement(context.Context, *PrepareBankaraPowerMeasurementRequest) (*PrepareBankaraPowerMeasurementResponse, error)
+	PrepareLeaguePowerMeasurement(context.Context, *PrepareLeaguePowerMeasurementRequest) (*PrepareLeaguePowerMeasurementResponse, error)
+	ResetUdemae(context.Context, *ResetUdemaeRequest) (*ResetUdemaeResponse, error)
+	PrepareWeaponPowerMeasurement(context.Context, *PrepareWeaponPowerMeasurementRequest) (*PrepareWeaponPowerMeasurementResponse, error)
 	mustEmbedUnimplementedGameRecordServer()
 }
 
@@ -101,17 +192,38 @@ type GameRecordServer interface {
 // pointer dereference when methods are called.
 type UnimplementedGameRecordServer struct{}
 
+func (UnimplementedGameRecordServer) CreateBankaraChallenge(context.Context, *CreateBankaraChallengeRequest) (*BankaraChallenge, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateBankaraChallenge not implemented")
+}
 func (UnimplementedGameRecordServer) InitializeAttributes(context.Context, *InitializeAttributesRequest) (*InitializeAttributesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method InitializeAttributes not implemented")
 }
+func (UnimplementedGameRecordServer) CreateFestPowerMeasurement(context.Context, *CreateFestPowerMeasurementRequest) (*FestPowerMeasurement, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateFestPowerMeasurement not implemented")
+}
 func (UnimplementedGameRecordServer) InitializeTag(context.Context, *InitializeTagRequest) (*InitializeTagResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method InitializeTag not implemented")
+}
+func (UnimplementedGameRecordServer) PrepareTag(context.Context, *PrepareTagRequest) (*PrepareTagResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PrepareTag not implemented")
 }
 func (UnimplementedGameRecordServer) GetTag(context.Context, *GetTagRequest) (*GetTagResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetTag not implemented")
 }
 func (UnimplementedGameRecordServer) SelectTags(context.Context, *SelectTagsRequest) (*SelectTagsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SelectTags not implemented")
+}
+func (UnimplementedGameRecordServer) PrepareBankaraPowerMeasurement(context.Context, *PrepareBankaraPowerMeasurementRequest) (*PrepareBankaraPowerMeasurementResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PrepareBankaraPowerMeasurement not implemented")
+}
+func (UnimplementedGameRecordServer) PrepareLeaguePowerMeasurement(context.Context, *PrepareLeaguePowerMeasurementRequest) (*PrepareLeaguePowerMeasurementResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PrepareLeaguePowerMeasurement not implemented")
+}
+func (UnimplementedGameRecordServer) ResetUdemae(context.Context, *ResetUdemaeRequest) (*ResetUdemaeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResetUdemae not implemented")
+}
+func (UnimplementedGameRecordServer) PrepareWeaponPowerMeasurement(context.Context, *PrepareWeaponPowerMeasurementRequest) (*PrepareWeaponPowerMeasurementResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PrepareWeaponPowerMeasurement not implemented")
 }
 func (UnimplementedGameRecordServer) mustEmbedUnimplementedGameRecordServer() {}
 func (UnimplementedGameRecordServer) testEmbeddedByValue()                    {}
@@ -134,6 +246,24 @@ func RegisterGameRecordServer(s grpc.ServiceRegistrar, srv GameRecordServer) {
 	s.RegisterService(&GameRecord_ServiceDesc, srv)
 }
 
+func _GameRecord_CreateBankaraChallenge_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateBankaraChallengeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GameRecordServer).CreateBankaraChallenge(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GameRecord_CreateBankaraChallenge_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GameRecordServer).CreateBankaraChallenge(ctx, req.(*CreateBankaraChallengeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _GameRecord_InitializeAttributes_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(InitializeAttributesRequest)
 	if err := dec(in); err != nil {
@@ -152,6 +282,24 @@ func _GameRecord_InitializeAttributes_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _GameRecord_CreateFestPowerMeasurement_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateFestPowerMeasurementRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GameRecordServer).CreateFestPowerMeasurement(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GameRecord_CreateFestPowerMeasurement_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GameRecordServer).CreateFestPowerMeasurement(ctx, req.(*CreateFestPowerMeasurementRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _GameRecord_InitializeTag_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(InitializeTagRequest)
 	if err := dec(in); err != nil {
@@ -166,6 +314,24 @@ func _GameRecord_InitializeTag_Handler(srv interface{}, ctx context.Context, dec
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(GameRecordServer).InitializeTag(ctx, req.(*InitializeTagRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _GameRecord_PrepareTag_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PrepareTagRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GameRecordServer).PrepareTag(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GameRecord_PrepareTag_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GameRecordServer).PrepareTag(ctx, req.(*PrepareTagRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -206,6 +372,78 @@ func _GameRecord_SelectTags_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _GameRecord_PrepareBankaraPowerMeasurement_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PrepareBankaraPowerMeasurementRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GameRecordServer).PrepareBankaraPowerMeasurement(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GameRecord_PrepareBankaraPowerMeasurement_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GameRecordServer).PrepareBankaraPowerMeasurement(ctx, req.(*PrepareBankaraPowerMeasurementRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _GameRecord_PrepareLeaguePowerMeasurement_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PrepareLeaguePowerMeasurementRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GameRecordServer).PrepareLeaguePowerMeasurement(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GameRecord_PrepareLeaguePowerMeasurement_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GameRecordServer).PrepareLeaguePowerMeasurement(ctx, req.(*PrepareLeaguePowerMeasurementRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _GameRecord_ResetUdemae_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResetUdemaeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GameRecordServer).ResetUdemae(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GameRecord_ResetUdemae_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GameRecordServer).ResetUdemae(ctx, req.(*ResetUdemaeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _GameRecord_PrepareWeaponPowerMeasurement_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PrepareWeaponPowerMeasurementRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GameRecordServer).PrepareWeaponPowerMeasurement(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GameRecord_PrepareWeaponPowerMeasurement_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GameRecordServer).PrepareWeaponPowerMeasurement(ctx, req.(*PrepareWeaponPowerMeasurementRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // GameRecord_ServiceDesc is the grpc.ServiceDesc for GameRecord service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -214,12 +452,24 @@ var GameRecord_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*GameRecordServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
+			MethodName: "CreateBankaraChallenge",
+			Handler:    _GameRecord_CreateBankaraChallenge_Handler,
+		},
+		{
 			MethodName: "InitializeAttributes",
 			Handler:    _GameRecord_InitializeAttributes_Handler,
 		},
 		{
+			MethodName: "CreateFestPowerMeasurement",
+			Handler:    _GameRecord_CreateFestPowerMeasurement_Handler,
+		},
+		{
 			MethodName: "InitializeTag",
 			Handler:    _GameRecord_InitializeTag_Handler,
+		},
+		{
+			MethodName: "PrepareTag",
+			Handler:    _GameRecord_PrepareTag_Handler,
 		},
 		{
 			MethodName: "GetTag",
@@ -228,6 +478,22 @@ var GameRecord_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SelectTags",
 			Handler:    _GameRecord_SelectTags_Handler,
+		},
+		{
+			MethodName: "PrepareBankaraPowerMeasurement",
+			Handler:    _GameRecord_PrepareBankaraPowerMeasurement_Handler,
+		},
+		{
+			MethodName: "PrepareLeaguePowerMeasurement",
+			Handler:    _GameRecord_PrepareLeaguePowerMeasurement_Handler,
+		},
+		{
+			MethodName: "ResetUdemae",
+			Handler:    _GameRecord_ResetUdemae_Handler,
+		},
+		{
+			MethodName: "PrepareWeaponPowerMeasurement",
+			Handler:    _GameRecord_PrepareWeaponPowerMeasurement_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -48,6 +48,8 @@ import (
 	authpb "github.com/openpak/npln/proto/auth/v1"
 	commonpb "github.com/openpak/npln/proto/common"
 	friendspb "github.com/openpak/npln/proto/friends/v1"
+	gcpb "github.com/openpak/npln/proto/globalcounter/v1"
+	lbpb "github.com/openpak/npln/proto/leaderboard/v1"
 	mtpb "github.com/openpak/npln/proto/maintenance/v1"
 	toyohrpb "github.com/openpak/npln/proto/toyohr/v1"
 	ugcpb "github.com/openpak/npln/proto/ugcstore/v1"
@@ -231,6 +233,10 @@ func gatedIdentity(ext *authpb.ExternalIdToken, tenant string) (uint64, string, 
 		return 0, "", status.Error(codes.PermissionDenied, "OpenPak account not recognised — link your OpenPak account to play online")
 	}
 	stardew.RememberPlayer(acc.BaasUserID, acc.Country) // the shared session service routes by it
+	rememberUserIdentity(acc.PID, acc.UserID(), acc.BaasUserID)
+	for _, f := range acc.Friends {
+		rememberUserIdentity(f.PID, f.UserID(), f.BaasUserID)
+	}
 	return acc.PID, tenant + "/users/" + acc.UserID(), nil
 }
 
@@ -522,6 +528,7 @@ func NewServer(creds credentials.TransportCredentials, rot *atomic.Pointer[rotat
 	}
 	s := grpc.NewServer(opts...)
 	authpb.RegisterAuthServer(s, &authServer{})
+	authpb.RegisterUserServiceServer(s, &userServiceServer{})
 	// Friends and presence must both be dynamic. A static friend list stalls the game's session
 	// setup, and a static presence list means two players can never see each other.
 	friendspb.RegisterFriendsServer(s, &friendsServer{})
@@ -538,22 +545,29 @@ func NewServer(creds credentials.TransportCredentials, rot *atomic.Pointer[rotat
 		OnRefereeVerdict: func(_ string, reqID string, v *commonpb.MapValue) {
 			Fests.RecordMatch(v.GetFields()["fest_id"].GetStringValue(), reqID, v, s3Rewards, stardew.BaasOf)
 			Events.RecordVerdict(reqID, v, s3Rewards, stardew.BaasOf)
+			Leaderboards.RecordVerdict(v)
+			GlobalCounters.RecordVerdict(v)
 		},
 	})
-	// The toyohr services the game calls on its way to the lobby, and the maintenance feed.
-	s.RegisterService(withRawUnary(toyohrpb.CloudSave_ServiceDesc, map[string]rawHandler{"GetSaveRecord": getSaveRecord}), &cloudSave{})
-	s.RegisterService(withRawUnary(toyohrpb.UserScreening_ServiceDesc, map[string]rawHandler{"GetViolation": getViolation}), &userScreening{})
-	toyohrpb.RegisterLobbyMessagingServer(s, &lobbyMessaging{})
-	mtpb.RegisterMaintenanceScheduleServiceServer(s, &maintenance{})
-	toyohrpb.RegisterLockerServer(s, &locker{})
-	toyohrpb.RegisterCanolaServer(s, &canola{})
-	s.RegisterService(withRawUnary(toyohrpb.FestService_ServiceDesc, festRawHandlers()), &fest{})
 	saves.importAll()
 	ugc := newUGCStore(ugcFile())
 	ugcStores.Lock()
 	ugcStores.list = append(ugcStores.list, ugc)
 	ugcStores.Unlock()
+	// The toyohr services the game calls on its way to the lobby, plaza, replays, and rankings.
+	s.RegisterService(withRawUnary(toyohrpb.CloudSave_ServiceDesc, map[string]rawHandler{"GetSaveRecord": getSaveRecord}), &cloudSave{})
+	s.RegisterService(withRawUnary(toyohrpb.UserScreening_ServiceDesc, map[string]rawHandler{"GetViolation": getViolation}), &userScreening{ugc: ugc})
+	toyohrpb.RegisterLobbyMessagingServer(s, &lobbyMessaging{})
+	mtpb.RegisterMaintenanceScheduleServiceServer(s, &maintenance{})
+	plazaIdx := newPlazaIndex(ugc)
+	plazaIndexes.Lock()
+	plazaIndexes.list = append(plazaIndexes.list, plazaIdx)
+	plazaIndexes.Unlock()
+	toyohrpb.RegisterLockerServer(s, &locker{idx: plazaIdx})
+	toyohrpb.RegisterCanolaServer(s, &canola{idx: plazaIdx})
+	s.RegisterService(withRawUnary(toyohrpb.FestService_ServiceDesc, festRawHandlers()), &fest{})
 	s.RegisterService(withRawUnary(ugcpb.Ugcstore_ServiceDesc, map[string]rawHandler{"GetDocument": ugc.getDocument}), ugc)
+	ugcpb.RegisterScreeningServer(s, &ugcScreeningServer{ugc: ugc})
 	gr := newGameRecord(ugc)
 	gameRecords.Lock()
 	gameRecords.list = append(gameRecords.list, gr)
@@ -564,6 +578,13 @@ func NewServer(creds credentials.TransportCredentials, rot *atomic.Pointer[rotat
 	coopScenarios.list = append(coopScenarios.list, cs)
 	coopScenarios.Unlock()
 	toyohrpb.RegisterCoopScenarioServer(s, cs)
+	rep := newReplayServer(ugc)
+	replayServers.Lock()
+	replayServers.list = append(replayServers.list, rep)
+	replayServers.Unlock()
+	toyohrpb.RegisterReplayServer(s, rep)
+	lbpb.RegisterLeaderboardServiceServer(s, Leaderboards)
+	gcpb.RegisterGlobalCounterServiceServer(s, GlobalCounters)
 	if rot != nil && rot.Load() != nil {
 		toyohrpb.RegisterScheduleServer(s, &scheduleServer{cur: rot})
 	} else {

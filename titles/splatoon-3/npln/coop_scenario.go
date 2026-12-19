@@ -27,10 +27,10 @@ const scenarioAlphabet = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
 type coopScenarioServer struct {
 	toyohrpb.UnimplementedCoopScenarioServer
-	ugc   *ugcStore
-	mu    sync.Mutex
-	file  string
-	codes map[string]string // short code -> ugcstore path
+	ugc    *ugcStore
+	mu     sync.Mutex
+	file   string
+	codes  map[string]string // short code -> ugcstore path
 	loaded bool
 }
 

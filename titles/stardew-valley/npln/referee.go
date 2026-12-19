@@ -114,7 +114,7 @@ func (g *gamesyncServer) refereeVerdict(gsid, name string, written *commonpb.Map
 	setDefault("league_part_id", gsStr(""))
 	setDefault("tournament_id", gsStr(""))
 	if _, ok := out["teams"]; !ok {
-		out["teams"] = g.refereeTeams(gsid)
+		out["teams"] = g.refereeTeams(gsid, out)
 	}
 	if _, ok := out["users"]; !ok { // one entry per player: the game compares the count
 		var us []*commonpb.Value
@@ -131,9 +131,13 @@ func (g *gamesyncServer) refereeVerdict(gsid, name string, written *commonpb.Map
 	return resultName, &commonpb.MapValue{Fields: out}
 }
 
-// refereeTeams splits the room's players alternately into team1 and team2 by arrival, when the
-// request names no teams. Caller holds g.mu.
-func (g *gamesyncServer) refereeTeams(gsid string) *commonpb.Value {
+// refereeTeams assigns the room's players to teams when the request names none:
+//   - Co-op (Salmon Run / Big Run / Eggstra Work): all players on team1.
+//   - Tricolor Turf War: 2 players on team1 (attackers), 4 on team2 (defenders), 2 on team3 (attackers).
+//   - Standard Versus / Private Battle: alternating team1 and team2 by arrival rank.
+//
+// Caller holds g.mu.
+func (g *gamesyncServer) refereeTeams(gsid string, out map[string]*commonpb.Value) *commonpb.Value {
 	var ss []*gsSession
 	for _, s := range g.sess {
 		if s.gsid == gsid && s.uid != "" {
@@ -142,10 +146,41 @@ func (g *gamesyncServer) refereeTeams(gsid string) *commonpb.Value {
 	}
 	sort.Slice(ss, func(i, j int) bool { return ss[i].rank < ss[j].rank })
 	teams := map[string][]*commonpb.Value{"team1": nil, "team2": nil, "team3": nil}
+	isCoop := out["coop_mode"].GetStringValue() != ""
+	isTricolor := false
+	for _, k := range []string{"game_mode", "mode", "game_rule", "event_type"} {
+		if strings.Contains(strings.ToLower(out[k].GetStringValue()), "tricolor") {
+			isTricolor = true
+			break
+		}
+	}
+	if !isTricolor && g.mm != nil {
+		g.mm.mu.Lock()
+		if strings.Contains(strings.ToLower(g.mm.configs[gsid]), "tricolor") {
+			isTricolor = true
+		}
+		g.mm.mu.Unlock()
+	}
 	for i, s := range ss {
-		t := "team1"
-		if i%2 == 1 {
-			t = "team2"
+		var t string
+		switch {
+		case isCoop:
+			t = "team1"
+		case isTricolor:
+			switch {
+			case i < 2:
+				t = "team1"
+			case i < 6:
+				t = "team2"
+			default:
+				t = "team3"
+			}
+		default:
+			if i%2 == 0 {
+				t = "team1"
+			} else {
+				t = "team2"
+			}
 		}
 		teams[t] = append(teams[t], gsStr(s.uid))
 	}

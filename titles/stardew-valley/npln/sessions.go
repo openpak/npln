@@ -373,13 +373,29 @@ func capacityFromConfig(cfg string) int32 {
 	if strings.HasPrefix(name, "CourseMatch") {
 		return 4
 	}
-	// Splatoon 3: a private battle room holds 10 (eight players, two spectators); the friend
-	// party that waits for public matchmaking, 4 (titles/splatoon-3/docs/provenance.md).
-	if strings.Contains(name, "private_match") {
+	// Splatoon 3 matchmaking configs (verified from v11.3.0 binary):
+	// private_match = 10 (8 players + 2 spectators); join_room_{2,4,8} = 2/4/8;
+	// minigame_config (Tableturf online) = 2; coop_* (Salmon Run/Big Run/Eggstra Work) = 4;
+	// regular_match, bankara_match_*, x_match_*, fest_match_*, league_match_* = 8.
+	switch {
+	case strings.Contains(name, "private_match"):
 		return 10
-	}
-	if name == "join_room_4_no_referee_config" {
+	case strings.HasPrefix(name, "join_room_2_"):
+		return 2
+	case strings.HasPrefix(name, "join_room_4_"):
 		return 4
+	case strings.HasPrefix(name, "join_room_8_"):
+		return 8
+	case name == "minigame_config":
+		return 2
+	case strings.HasPrefix(name, "coop_"):
+		return 4
+	case name == "regular_match_config",
+		strings.HasPrefix(name, "bankara_match_"),
+		strings.HasPrefix(name, "x_match_"),
+		strings.HasPrefix(name, "fest_match_"),
+		strings.HasPrefix(name, "league_match_"):
+		return 8
 	}
 	if !strings.HasPrefix(name, "Mmc_") {
 		return 0

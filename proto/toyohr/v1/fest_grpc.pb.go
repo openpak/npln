@@ -19,11 +19,12 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	FestService_CreateFestEntry_FullMethodName      = "/nn.npln.toyohr.v1.FestService/CreateFestEntry"
-	FestService_GetFestEntry_FullMethodName         = "/nn.npln.toyohr.v1.FestService/GetFestEntry"
-	FestService_GetFestResult_FullMethodName        = "/nn.npln.toyohr.v1.FestService/GetFestResult"
-	FestService_SelectFestSchedule_FullMethodName   = "/nn.npln.toyohr.v1.FestService/SelectFestSchedule"
-	FestService_GetFestDecryptionKey_FullMethodName = "/nn.npln.toyohr.v1.FestService/GetFestDecryptionKey"
+	FestService_CreateFestEntry_FullMethodName        = "/nn.npln.toyohr.v1.FestService/CreateFestEntry"
+	FestService_GetFestEntry_FullMethodName           = "/nn.npln.toyohr.v1.FestService/GetFestEntry"
+	FestService_GetFestResult_FullMethodName          = "/nn.npln.toyohr.v1.FestService/GetFestResult"
+	FestService_SelectFestSchedule_FullMethodName     = "/nn.npln.toyohr.v1.FestService/SelectFestSchedule"
+	FestService_GetFestDecryptionKey_FullMethodName   = "/nn.npln.toyohr.v1.FestService/GetFestDecryptionKey"
+	FestService_SelectFestBreakingNews_FullMethodName = "/nn.npln.toyohr.v1.FestService/SelectFestBreakingNews"
 )
 
 // FestServiceClient is the client API for FestService service.
@@ -35,6 +36,7 @@ type FestServiceClient interface {
 	GetFestResult(ctx context.Context, in *GetFestResultRequest, opts ...grpc.CallOption) (*FestResult, error)
 	SelectFestSchedule(ctx context.Context, in *SelectFestScheduleRequest, opts ...grpc.CallOption) (*SelectFestScheduleResponse, error)
 	GetFestDecryptionKey(ctx context.Context, in *GetFestDecryptionKeyRequest, opts ...grpc.CallOption) (*FestDecryptionKey, error)
+	SelectFestBreakingNews(ctx context.Context, in *SelectFestBreakingNewsRequest, opts ...grpc.CallOption) (*SelectFestBreakingNewsResponse, error)
 }
 
 type festServiceClient struct {
@@ -95,6 +97,16 @@ func (c *festServiceClient) GetFestDecryptionKey(ctx context.Context, in *GetFes
 	return out, nil
 }
 
+func (c *festServiceClient) SelectFestBreakingNews(ctx context.Context, in *SelectFestBreakingNewsRequest, opts ...grpc.CallOption) (*SelectFestBreakingNewsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SelectFestBreakingNewsResponse)
+	err := c.cc.Invoke(ctx, FestService_SelectFestBreakingNews_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // FestServiceServer is the server API for FestService service.
 // All implementations must embed UnimplementedFestServiceServer
 // for forward compatibility.
@@ -104,6 +116,7 @@ type FestServiceServer interface {
 	GetFestResult(context.Context, *GetFestResultRequest) (*FestResult, error)
 	SelectFestSchedule(context.Context, *SelectFestScheduleRequest) (*SelectFestScheduleResponse, error)
 	GetFestDecryptionKey(context.Context, *GetFestDecryptionKeyRequest) (*FestDecryptionKey, error)
+	SelectFestBreakingNews(context.Context, *SelectFestBreakingNewsRequest) (*SelectFestBreakingNewsResponse, error)
 	mustEmbedUnimplementedFestServiceServer()
 }
 
@@ -128,6 +141,9 @@ func (UnimplementedFestServiceServer) SelectFestSchedule(context.Context, *Selec
 }
 func (UnimplementedFestServiceServer) GetFestDecryptionKey(context.Context, *GetFestDecryptionKeyRequest) (*FestDecryptionKey, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetFestDecryptionKey not implemented")
+}
+func (UnimplementedFestServiceServer) SelectFestBreakingNews(context.Context, *SelectFestBreakingNewsRequest) (*SelectFestBreakingNewsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SelectFestBreakingNews not implemented")
 }
 func (UnimplementedFestServiceServer) mustEmbedUnimplementedFestServiceServer() {}
 func (UnimplementedFestServiceServer) testEmbeddedByValue()                     {}
@@ -240,6 +256,24 @@ func _FestService_GetFestDecryptionKey_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _FestService_SelectFestBreakingNews_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SelectFestBreakingNewsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FestServiceServer).SelectFestBreakingNews(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: FestService_SelectFestBreakingNews_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FestServiceServer).SelectFestBreakingNews(ctx, req.(*SelectFestBreakingNewsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // FestService_ServiceDesc is the grpc.ServiceDesc for FestService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -266,6 +300,10 @@ var FestService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetFestDecryptionKey",
 			Handler:    _FestService_GetFestDecryptionKey_Handler,
+		},
+		{
+			MethodName: "SelectFestBreakingNews",
+			Handler:    _FestService_SelectFestBreakingNews_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
