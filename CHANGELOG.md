@@ -13,6 +13,8 @@ of truth; this file is the readable summary.
 
 ## Unreleased
 
+- **Splatoon 3 GesoTown SSO `switch_pid` resolution** (`titles/splatoon-3/`, openpak/prds#669): resolve `/internal/v1/s3/gesotown/{pid}` via `userDir.byBaas` and `nx-baas` `POST /internal/switch/identity {"baas_user_id":"<16-hex>"}` when `{pid}` is the decimal 16-hex `baas_user_id` emitted by OpenPak SSO / OpenSplat (instead of only `nx-baas`'s minted `18xxxxxxxx` PID), fixing disabled Murch/Spyke order buttons on `/splatoon3`.
+
 - **Splatoon 3 automatic Rewards gear delivery queue** (`titles/splatoon-3/`, openpak/prds#653):
   - Auto-sync owned `splatoon-3` items from OpenPak Rewards (`GET /internal/v1/adapter/inventory` via `REWARDS_URL` / `REWARDS_EVENTS_URL` with ETag caching and lazy catalog label lookup) into a persisted per-player delivery queue (`npln.blobs` kind `gesotown_queue`, atomic `gesotown_queue.json` fallback, cleared on account erasure) whenever the console reads `users/<uid>/orders/order` or OpenSplat checks order status.
   - Automatically materialize the front of the queue into `users/<uid>/orders/order` when empty, and immediately promote the next queued item whenever Murch/Spyke deletes the active order in `CommitDocuments` (or when cancelled via `DELETE /internal/v1/s3/gesotown/{pid}`).

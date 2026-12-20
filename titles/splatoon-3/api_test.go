@@ -296,3 +296,62 @@ func TestGesoTownAPI(t *testing.T) {
 		t.Fatalf("DELETE final order: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestGesoTownAPISSOPrincipalID(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("NPLN_UGC_FILE", filepath.Join(dir, "ugcstore.pb"))
+	t.Setenv("NX_INTERNAL_KEY", "s3-internal-secret")
+	t.Setenv("NPLN_FEST_ADMIN_KEY", "")
+
+	// Mock nx-baas that only recognizes the minted PID or the 16-hex baas_user_id.
+	// 0x0123456789abcdef == 81985529216486895 (what OpenPak SSO emits as switch_pid).
+	const (
+		mintedPID uint64 = 1800077701
+		baasHex          = "0123456789abcdef"
+		ssoPID           = "81985529216486895"
+	)
+	baasSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Internal-Key") != "s3-internal-secret" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		var q struct {
+			PID        uint64 `json:"pid"`
+			BaasUserID string `json:"baas_user_id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&q)
+		if q.PID == mintedPID || q.BaasUserID == baasHex {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"pid":          mintedPID,
+				"baas_user_id": baasHex,
+			})
+			return
+		}
+		http.Error(w, `{"error":"unknown pid"}`, http.StatusNotFound)
+	}))
+	defer baasSrv.Close()
+	t.Setenv("NX_INTERNAL_URL", baasSrv.URL)
+
+	mux := http.NewServeMux()
+	routes(mux)
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("X-Internal-Key", "s3-internal-secret")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Unknown PID still returns 404.
+	if rec := call("GET", "/internal/v1/s3/gesotown/999999", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown pid: got %d want 404 (%s)", rec.Code, rec.Body.String())
+	}
+
+	// Order placed via SSO decimal baas_user_id resolves and shares state with the minted PID.
+	if rec := call("PUT", "/internal/v1/s3/gesotown/"+ssoPID, `{"gear_kind":1,"gear_id":1000,"main_skill":1,"price":1,"source":"rewards","label":"White Tee"}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"gear_id":1000`) {
+		t.Fatalf("PUT via ssoPID: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call("GET", "/internal/v1/s3/gesotown/1800077701", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"gear_id":1000`) {
+		t.Fatalf("GET via mintedPID should see same order: %d %s", rec.Code, rec.Body.String())
+	}
+}

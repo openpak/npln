@@ -202,6 +202,10 @@ func adapterIdentity(q map[string]any) (*Account, error) {
 
 func lookupAccount(pid uint64) (*Account, error) { return adapterIdentity(map[string]any{"pid": pid}) }
 
+func lookupAccountByBaas(baas string) (*Account, error) {
+	return adapterIdentity(map[string]any{"baas_user_id": baas})
+}
+
 // accountFromOpenPakToken pulls the openpak claim out of the id_token and has the adapter prove it. The
 // id_token's own signature is not checked here on purpose: the openpak claim inside it is what the
 // adapter signed, and only the adapter can verify it.

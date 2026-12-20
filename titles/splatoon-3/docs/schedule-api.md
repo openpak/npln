@@ -78,7 +78,7 @@ When `NPLN_FEST_ADMIN_KEY` is set, the same internal listener also serves (authe
 
 ## Internal GesoTown gear order endpoints (`NX_INTERNAL_KEY`)
 
-Authenticated via `X-Internal-Key` matching `NX_INTERNAL_KEY` (or `NPLN_FEST_ADMIN_KEY`), `Cache-Control: no-store`, used by OpenSplat's `/splatoon3` GesoTown & Rewards Gear Shop:
+Authenticated via `X-Internal-Key` matching `NX_INTERNAL_KEY` (or `NPLN_FEST_ADMIN_KEY`), `Cache-Control: no-store`, used by OpenSplat's `/splatoon3` GesoTown & Rewards Gear Shop. `{pid}` accepts either the decimal Switch NEX principal ID emitted by OpenPak SSO (the 16-hex `baas_user_id` parsed as `uint64`) or `nx-baas`'s minted `18xxxxxxxx` PID:
 
 - `GET /internal/v1/s3/gesotown/{pid}` — syncs newly owned `splatoon-3` items from OpenPak Rewards (`GET /internal/v1/adapter/inventory`, ETag-cached), promotes the queue if the active slot is empty, and returns `{"pid", "uid", "order": {"gear_kind", "gear_id", "main_skill", "price", "source", "label", "item_id", "game_ref", "ordered_at"} | null, "queue": [...]}`.
 - `PUT /internal/v1/s3/gesotown/{pid}` — validates the order (`gear_kind` 0=Head, 1=Clothes, 2=Shoes; `price >= 1`) and writes it directly to `users/<uid>/orders/order` in `Ugcstore` when no order is active, or appends it to the persisted per-player delivery queue (`npln.blobs` kind `gesotown_queue` / fallback `gesotown_queue.json`) when an order is already pending. When the console reads `users/<uid>/orders/order`, newly redeemed Rewards items are auto-enqueued; when the console picks up or cancels the active order via `CommitDocuments(DeleteDocument)`, the next queued item is promoted immediately.

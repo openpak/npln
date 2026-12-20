@@ -224,16 +224,27 @@ func resolveIdentityForPID(pid uint64) (uid, baas string, err error) {
 	if pid == 0 {
 		return "", "", fmt.Errorf("%w: missing pid", ErrGesoTownIdentity)
 	}
+	baasHex := fmt.Sprintf("%016x", pid)
 	userDir.Lock()
-	uid = userDir.byPID[pid]
-	if uid != "" {
-		baas = userDir.byUID[uid].BaasUserID
+	if u := userDir.byPID[pid]; u != "" {
+		uid = u
+		baas = userDir.byUID[u].BaasUserID
+	} else if u := userDir.byBaas[baasHex]; u != "" {
+		uid = u
+		baas = userDir.byUID[u].BaasUserID
 	}
 	userDir.Unlock()
 	if uid != "" && baas != "" {
 		return uid, baas, nil
 	}
 	acc, err := lookupAccount(pid)
+	if err != nil || acc == nil || acc.UserID() == "" {
+		// OpenPak SSO / OpenSplat passes the Switch NEX principal id (the 16-hex baas_user_id
+		// parsed as uint64), whereas nx-baas's minted PID is in the 18xxxxxxxx range.
+		if acc2, err2 := lookupAccountByBaas(baasHex); err2 == nil && acc2 != nil && acc2.UserID() != "" {
+			acc, err = acc2, nil
+		}
+	}
 	if err != nil || acc == nil || acc.UserID() == "" {
 		if uid != "" {
 			return uid, baas, nil
@@ -242,7 +253,7 @@ func resolveIdentityForPID(pid uint64) (uid, baas string, err error) {
 	}
 	uid = acc.UserID()
 	baas = acc.BaasUserID
-	rememberUserIdentity(pid, uid, baas)
+	rememberUserIdentity(acc.PID, uid, baas)
 	return uid, baas, nil
 }
 
