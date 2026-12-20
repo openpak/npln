@@ -25,14 +25,17 @@ func TestFestFlow(t *testing.T) {
 	tok := mintAccessToken(0x1234, Tenant+"/users/u-abc", Tenant)
 	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+tok))
 
-	// No file: empty schedule, entry refused.
-	r, _ := f.SelectFestSchedule(ctx, &toyohrpb.SelectFestScheduleRequest{Region: "us"})
-	if r.GetSchedule() != nil {
-		t.Fatal("schedule with no fest file")
-	}
+	// No file: future-dated idle schedule so the client enters FestState::None (1) and loads the
+	// Lobby FestNone layer (DObj_VSLobbyScreen / DObj_VSLobbyScreenSignage); entry still refused.
+	r, _ := f.SelectFestSchedule(ctx, &toyohrpb.SelectFestScheduleRequest{Region: "US", Target: "default"})
+	assertIdleFestSchedule(t, r.GetSchedule(), Tenant, now)
 	req := &toyohrpb.CreateFestEntryRequest{Parent: Tenant + "/fests/F1", FestEntry: &toyohrpb.FestEntry{FestTeam: "alpha", FestRegion: "us"}}
 	if _, err := f.CreateFestEntry(ctx, req); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("want FAILED_PRECONDITION, got %v", err)
+	}
+	idleReq := &toyohrpb.CreateFestEntryRequest{Parent: Tenant + "/fests/" + idleFestID, FestEntry: &toyohrpb.FestEntry{FestTeam: "alpha", FestRegion: "US"}}
+	if _, err := f.CreateFestEntry(ctx, idleReq); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("want FAILED_PRECONDITION for idle fest, got %v", err)
 	}
 
 	def := map[string]any{"fests": []festDef{
@@ -48,8 +51,8 @@ func TestFestFlow(t *testing.T) {
 	if s == nil || s.GetFest() != Tenant+"/fests/F1" || s.GetFestGameData() != "res" || s.GetTimetable().GetMidTime() == nil {
 		t.Fatalf("schedule: %v", s)
 	}
-	if r, _ := f.SelectFestSchedule(ctx, &toyohrpb.SelectFestScheduleRequest{Region: "eu"}); r.GetSchedule() != nil {
-		t.Fatal("eu got a us fest")
+	if r, _ := f.SelectFestSchedule(ctx, &toyohrpb.SelectFestScheduleRequest{Region: "eu"}); r.GetSchedule().GetFest() != Tenant+"/fests/"+idleFestID {
+		t.Fatalf("eu got a non-idle fest: %v", r.GetSchedule())
 	}
 	req.FestEntry.FestTeam = "zulu"
 	if _, err := f.CreateFestEntry(ctx, req); status.Code(err) != codes.InvalidArgument {
@@ -174,9 +177,10 @@ func TestFestUnavailablePackDoesNotBlockRegularLobby(t *testing.T) {
 			t.Fatal("incomplete event must remain visible for repair without triggering notices")
 		}
 		r, err := f.SelectFestSchedule(ctx, &toyohrpb.SelectFestScheduleRequest{Region: "eu"})
-		if err != nil || r.GetSchedule() != nil {
-			t.Fatal("unavailable announcement advertised")
+		if err != nil {
+			t.Fatalf("SelectFestSchedule err: %v", err)
 		}
+		assertIdleFestSchedule(t, r.GetSchedule(), Tenant, now)
 		if _, err := f.CreateFestEntry(ctx, &toyohrpb.CreateFestEntryRequest{Parent: Tenant + "/fests/F1"}); status.Code(err) != codes.FailedPrecondition {
 			t.Fatal("cached entry not blocked", err)
 		}
@@ -219,5 +223,39 @@ func TestFestResultNameParsing(t *testing.T) {
 		if got := festOfResultName(in); got != want {
 			t.Fatalf("festOfResultName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func assertIdleFestSchedule(t *testing.T, s *toyohrpb.FestSchedule, tenant string, now time.Time) {
+	t.Helper()
+	if s == nil {
+		t.Fatal("expected idle FestSchedule, got nil")
+	}
+	if s.GetName() != tenant+"/festSchedules/"+idleFestID {
+		t.Fatalf("idle schedule name = %q, want %q", s.GetName(), tenant+"/festSchedules/"+idleFestID)
+	}
+	if s.GetFest() != tenant+"/fests/"+idleFestID {
+		t.Fatalf("idle schedule fest = %q, want %q", s.GetFest(), tenant+"/fests/"+idleFestID)
+	}
+	if s.GetFestGameData() != "" || s.GetFestGameDataRevision() != "" {
+		t.Fatalf("idle schedule must not reference a BCAT pack, got %q/%q", s.GetFestGameData(), s.GetFestGameDataRevision())
+	}
+	tt := s.GetTimetable()
+	if tt == nil {
+		t.Fatal("idle schedule missing timetable")
+	}
+	open := tt.GetOpenTime().AsTime()
+	start := tt.GetStartTime().AsTime()
+	mid := tt.GetMidTime().AsTime()
+	end := tt.GetEndTime().AsTime()
+	closeAt := tt.GetCloseTime().AsTime()
+	if !open.After(now) {
+		t.Fatalf("idle open_time %v must be after now %v so client enters FestState::None without RPC/BCAT fetches", open, now)
+	}
+	if !(open.Before(start) && start.Before(mid) && mid.Before(end) && end.Before(closeAt)) {
+		t.Fatalf("idle timetable not strictly ordered: open=%v start=%v mid=%v end=%v close=%v", open, start, mid, end, closeAt)
+	}
+	if len(s.GetFestRegions()) != 4 || len(s.GetFestPublishments()) != 4 {
+		t.Fatalf("idle schedule regions/publishments = %v / %d, want 4", s.GetFestRegions(), len(s.GetFestPublishments()))
 	}
 }

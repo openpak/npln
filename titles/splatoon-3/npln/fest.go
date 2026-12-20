@@ -1,9 +1,16 @@
 package npln
 
-// fest — nn.npln.toyohr.v1.FestService. A Splatfest exists only when the operator defines one in
-// the fest file (festfile.go, NPLN_FEST_FILE, default fests.json next to the rotation); with no
-// file, or no fest inside its window, the service answers what the game reads between Splatfests
-// (an empty schedule, FAILED_PRECONDITION on entry, NOT_FOUND on every Get).
+// fest — nn.npln.toyohr.v1.FestService. A Splatfest runs only when the operator defines one in
+// the fest file (festfile.go, NPLN_FEST_FILE, default fests.json next to the rotation). Between
+// Splatfests (no file, no fest inside its window, or a pack missing keys for its phase),
+// SelectFestSchedule returns a future-dated idle placeholder schedule (JUEA-00000, now < open)
+// rather than an empty response: the Lobby scene (Lby_Lobby00) places DObj_VSLobbyScreen and
+// DObj_VSLobbyScreenSignage exclusively in Fest* layers, and an empty SelectFestSchedule skips
+// FestSchedule::parseFromNpln, leaving FestSchedule.state at 0 (Invalid) instead of 1 (None),
+// which suppresses the FestNone layer and leaves the Lobby big TV screen transparent. With
+// now < open, the client skips decryption-key/result RPCs, skips reading any BCAT pack, preserves
+// FestState::None (1) with no broadcast, and spawns the Lobby screen normally. CreateFestEntry
+// still returns FAILED_PRECONDITION and Get* returns NOT_FOUND for the idle id.
 //
 // The schedule excludes packs missing keys for the current phase. Team entries
 // use the same check, including requests from clients with cached schedules.
@@ -22,19 +29,59 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	toyohrpb "github.com/openpak/npln/proto/toyohr/v1"
 	stardew "github.com/openpak/npln/titles/stardew-valley/npln"
 )
+
+const idleFestID = "JUEA-00000"
+
+var idleFestRegions = []string{"JP", "US", "EU", "AP"}
+
+func idleFestSchedule(tenant, target string, now time.Time) *toyohrpb.FestSchedule {
+	if target == "" {
+		target = "default"
+	}
+	open := now.UTC().Truncate(24*time.Hour).AddDate(1, 0, 0)
+	start := open.Add(7 * 24 * time.Hour)
+	mid := start.Add(24 * time.Hour)
+	end := mid.Add(24 * time.Hour)
+	closeAt := end.Add(2 * time.Hour)
+
+	pub := make(map[string]*toyohrpb.FestPublishment, len(idleFestRegions))
+	for _, r := range idleFestRegions {
+		pub[r] = &toyohrpb.FestPublishment{
+			StartTime: timestamppb.New(open),
+			EndTime:   timestamppb.New(closeAt),
+		}
+	}
+	return &toyohrpb.FestSchedule{
+		Name:        tenant + "/festSchedules/" + idleFestID,
+		Fest:        tenant + "/fests/" + idleFestID,
+		FestRegions: append([]string(nil), idleFestRegions...),
+		Target:      target,
+		Timetable: &toyohrpb.FestTimetable{
+			OpenTime:  timestamppb.New(open),
+			StartTime: timestamppb.New(start),
+			MidTime:   timestamppb.New(mid),
+			EndTime:   timestamppb.New(end),
+			CloseTime: timestamppb.New(closeAt),
+		},
+		FestPublishments: pub,
+	}
+}
 
 type fest struct {
 	toyohrpb.UnimplementedFestServiceServer
 }
 
 func (f *fest) SelectFestSchedule(ctx context.Context, req *toyohrpb.SelectFestScheduleRequest) (*toyohrpb.SelectFestScheduleResponse, error) {
-	d := Fests.active(time.Now(), req.GetRegion())
+	now := time.Now().UTC()
+	d := Fests.active(now, req.GetRegion())
 	if d == nil {
-		return &toyohrpb.SelectFestScheduleResponse{}, nil
+		log.Printf("[Fest] SelectFestSchedule region=%q -> idle %s", req.GetRegion(), idleFestID)
+		return &toyohrpb.SelectFestScheduleResponse{Schedule: idleFestSchedule(tenantFromCtx(ctx), req.GetTarget(), now)}, nil
 	}
 	log.Printf("[Fest] SelectFestSchedule region=%q -> fest %s", req.GetRegion(), d.ID)
 	return &toyohrpb.SelectFestScheduleResponse{Schedule: d.schedule(tenantFromCtx(ctx), req.GetTarget())}, nil

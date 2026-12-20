@@ -40,7 +40,7 @@ The following schedule-only edit assumes the matching keys are already stored.
 
 | RPC | Behaviour |
 | --- | --- |
-| `SelectFestSchedule` | the earliest-ending fest with keys for the current phase that is past `open`, not past `close`, in the requested region; else an empty response (what the game reads between fests). Name `tenants/t/festSchedules/{id}`, fest `tenants/t/fests/{id}`, `fest_game_data(_revision)` from the file, timetable, `fest_publishments` per region (open..close). |
+| `SelectFestSchedule` | the earliest-ending fest with keys for the current phase that is past `open`, not past `close`, in the requested region; else a future-dated idle placeholder schedule (`JUEA-00000`, `now < open < start < mid < end < close`, empty `fest_game_data`) so the client enters `FestState::None (1)` (enabling the Lobby `FestNone` layer containing `DObj_VSLobbyScreen` and `DObj_VSLobbyScreenSignage`) without triggering decryption-key/result RPCs, BCAT pack reads, or broadcasts. Name `tenants/t/festSchedules/{id}`, fest `tenants/t/fests/{id}`, `fest_game_data(_revision)` from the file, timetable, `fest_publishments` per region (open..close). |
 | `CreateFestEntry` | stores the caller's team and BAAS user id once per fest (first choice wins, a repeat returns it) in `npln.blobs` (`festentries`/`all`, or `festentries.json`) and emits `splatfests_joined` (`s3:<id>`); unknown team = INVALID_ARGUMENT; no fest / closed = FAILED_PRECONDITION. Entry name `tenants/t/fests/{f}/entries/{callerUserId}`. |
 | `GetFestEntry` | the caller's entry for the fest in the name, else NOT_FOUND (headers frame first, Nintendo-shaped). The entry id the client sends is ignored. |
 | `GetFestResult` | computed from stored votes (`festentries`) and completed Splatfest referee verdicts (`festtallies`), returned after `mid` (`HonsaiMidterm` + `Yobisai`) and `end` (`HonsaiFinal` + `Overall`); NOT_FOUND before `mid`. |
@@ -59,4 +59,4 @@ Final match referee verdicts (`status == 1` with `fest_id`) update persistent pe
 4. Check lobby access with a complete pack. For legacy definitions missing current phase keys,
    the game receives the normal between-events schedule and cached entries are refused.
    The status API reports `unavailable`. Repair the same definition in place to keep votes and scores.
-5. Region strings in `SelectFestScheduleRequest.region`.
+5. Region strings in `SelectFestScheduleRequest.region`: verified from v12.0.1 `main+0x5da03d8` as uppercase `"JP"`, `"US"`, `"EU"`, `"AP"` (matching BCAT directories `jp-default`, `us-default`, `eu-default`, `ap-default` at `main+0x5dec948`).
