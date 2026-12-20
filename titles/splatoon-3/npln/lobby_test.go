@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	commonpb "github.com/openpak/npln/proto/common"
 	errpb "github.com/openpak/npln/proto/errdetails"
@@ -132,4 +133,181 @@ func TestNotFoundDetail(t *testing.T) {
 		ne.GetDetailCodeType() == nil || len(ne.ProtoReflect().GetUnknown()) == 0 {
 		t.Fatalf("detail: %v %v", &ne, err)
 	}
+}
+
+func TestCloudSaveStarterUnlock(t *testing.T) {
+	t.Setenv("NPLN_UGC_FILE", t.TempDir()+"/ugc.pb")
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	saves.dir = t.TempDir()
+	defer func() { saves.dir = "" }()
+
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(nil, nil)
+	go srv.Serve(lis)
+	defer srv.Stop()
+	cc, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cc.Close()
+	cs := toyohrpb.NewCloudSaveClient(cc)
+
+	ctxFor := func(uid string) context.Context {
+		tok := newToken(9, Tenant+"/users/"+uid, Tenant).GetAccessToken()
+		return metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+tok)
+	}
+
+	// Default policy: Private Battle flag unlocked automatically without altering PlayerRank.
+	t.Run("default unlocks private battles only", func(t *testing.T) {
+		ctx := ctxFor("u-fresh")
+		created, err := cs.CreateSaveRecord(ctx, &toyohrpb.CreateSaveRecordRequest{
+			Parent: "tenants/current",
+			SaveRecord: &toyohrpb.SaveRecord{SaveData: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+				"PlayerRank":    iv(0),
+				"PlayerRankExp": iv(0),
+				"WeaponLicense": iv(0),
+				"LobbyVersus": mapVal(map[string]*commonpb.Value{
+					"IsWatchedFirstEnter":       bv(false),
+					"IsWatchedAfterFirstBattle": bv(false),
+				}),
+			}}},
+		})
+		if err != nil {
+			t.Fatalf("CreateSaveRecord: %v", err)
+		}
+		f := created.GetSaveData().GetFields()
+		lv := f["LobbyVersus"].GetMapValue().GetFields()
+		if !lv["IsWatchedAfterFirstBattle"].GetBooleanValue() {
+			t.Fatalf("expected IsWatchedAfterFirstBattle=true on create")
+		}
+		if f["PlayerRank"].GetIntegerValue() != 0 || f["WeaponLicense"].GetIntegerValue() != 0 {
+			t.Fatalf("default policy must not bump PlayerRank/WeaponLicense: rank=%d lic=%d",
+				f["PlayerRank"].GetIntegerValue(), f["WeaponLicense"].GetIntegerValue())
+		}
+		// Stale WriteSaveRecord with IsWatchedAfterFirstBattle=false cannot re-lock Private Battles.
+		if _, err := cs.WriteSaveRecord(ctx, &toyohrpb.WriteSaveRecordRequest{
+			Name:          "tenants/current/saveRecords/current",
+			UpdateTime:    created.GetUpdateTime(),
+			SaveEventType: "tenants/current/saveEventTypes/Lobby",
+			SaveRecord: &toyohrpb.SaveRecord{SaveData: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+				"LobbyVersus": mapVal(map[string]*commonpb.Value{
+					"IsWatchedFirstEnter":       bv(true),
+					"IsWatchedAfterFirstBattle": bv(false),
+				}),
+			}}},
+		}); err != nil {
+			t.Fatalf("WriteSaveRecord: %v", err)
+		}
+		got, err := cs.GetSaveRecord(ctx, &toyohrpb.GetSaveRecordRequest{Name: "tenants/current/saveRecords/current"})
+		if err != nil {
+			t.Fatalf("GetSaveRecord: %v", err)
+		}
+		lv = got.GetSaveData().GetFields()["LobbyVersus"].GetMapValue().GetFields()
+		if !lv["IsWatchedAfterFirstBattle"].GetBooleanValue() || !lv["IsWatchedFirstEnter"].GetBooleanValue() {
+			t.Fatalf("after write: LobbyVersus=%v", lv)
+		}
+	})
+
+	// Existing pre-policy Level 1 record gets upgraded on GetSaveRecord and persists idempotently.
+	t.Run("existing record upgraded on GetSaveRecord", func(t *testing.T) {
+		origTime := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+		pre := &toyohrpb.SaveRecord{
+			Name:       recordName("u-existing"),
+			CreateTime: timestamppb.New(origTime),
+			UpdateTime: timestamppb.New(origTime),
+			SaveData: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+				"Identifier": sv("1234"),
+				"PlayerRank": iv(0),
+				"LobbyVersus": mapVal(map[string]*commonpb.Value{
+					"IsWatchedAfterFirstBattle": bv(false),
+				}),
+			}},
+		}
+		if err := saves.store("u-existing", pre); err != nil {
+			t.Fatal(err)
+		}
+		ctx := ctxFor("u-existing")
+		got1, err := cs.GetSaveRecord(ctx, &toyohrpb.GetSaveRecordRequest{Name: "tenants/current/saveRecords/current"})
+		if err != nil {
+			t.Fatalf("GetSaveRecord #1: %v", err)
+		}
+		if !got1.GetSaveData().GetFields()["LobbyVersus"].GetMapValue().GetFields()["IsWatchedAfterFirstBattle"].GetBooleanValue() {
+			t.Fatalf("expected existing save to be unlocked on GetSaveRecord")
+		}
+		if !got1.GetUpdateTime().AsTime().After(origTime) {
+			t.Fatalf("expected UpdateTime to advance on upgrade: got %v <= %v", got1.GetUpdateTime().AsTime(), origTime)
+		}
+		got2, err := cs.GetSaveRecord(ctx, &toyohrpb.GetSaveRecordRequest{Name: "tenants/current/saveRecords/current"})
+		if err != nil {
+			t.Fatalf("GetSaveRecord #2: %v", err)
+		}
+		if !got2.GetUpdateTime().AsTime().Equal(got1.GetUpdateTime().AsTime()) {
+			t.Fatalf("expected second GetSaveRecord to be idempotent: %v != %v", got2.GetUpdateTime().AsTime(), got1.GetUpdateTime().AsTime())
+		}
+	})
+
+	// Disabled policy leaves fresh records untouched.
+	t.Run("disabled policy leaves flags false", func(t *testing.T) {
+		t.Setenv("NPLN_S3_UNLOCK_PRIVATE", "0")
+		ctx := ctxFor("u-disabled")
+		created, err := cs.CreateSaveRecord(ctx, &toyohrpb.CreateSaveRecordRequest{
+			Parent: "tenants/current",
+			SaveRecord: &toyohrpb.SaveRecord{SaveData: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+				"PlayerRank": iv(0),
+				"LobbyVersus": mapVal(map[string]*commonpb.Value{
+					"IsWatchedAfterFirstBattle": bv(false),
+				}),
+			}}},
+		})
+		if err != nil {
+			t.Fatalf("CreateSaveRecord: %v", err)
+		}
+		if created.GetSaveData().GetFields()["LobbyVersus"].GetMapValue().GetFields()["IsWatchedAfterFirstBattle"].GetBooleanValue() {
+			t.Fatalf("expected IsWatchedAfterFirstBattle=false when disabled")
+		}
+	})
+
+	// Optional starter level: Level 10 bumps 0-indexed rank to 9, adds license delta, unlocks Anarchy, and never downgrades.
+	t.Run("starter level 10 bumps low save and preserves high save", func(t *testing.T) {
+		t.Setenv("NPLN_S3_STARTER_LEVEL", "10")
+		low := &toyohrpb.SaveRecord{SaveData: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"PlayerRank":    iv(2), // Level 3
+			"PlayerRankExp": iv(400),
+			"WeaponLicense": iv(2),
+			"LobbyVersus":   mapVal(map[string]*commonpb.Value{}),
+		}}}
+		if !applyStarterUnlock(low) {
+			t.Fatal("expected low save to change")
+		}
+		f := low.GetSaveData().GetFields()
+		lv := f["LobbyVersus"].GetMapValue().GetFields()
+		if f["PlayerRank"].GetIntegerValue() != 9 || f["PlayerRankExp"].GetIntegerValue() != 0 || f["WeaponLicense"].GetIntegerValue() != 9 {
+			t.Fatalf("low save after boost: rank=%d exp=%d lic=%d",
+				f["PlayerRank"].GetIntegerValue(), f["PlayerRankExp"].GetIntegerValue(), f["WeaponLicense"].GetIntegerValue())
+		}
+		if !lv["IsWatchedAfterFirstBattle"].GetBooleanValue() || !lv["IsWatchedUnlockBankaraMatch"].GetBooleanValue() {
+			t.Fatalf("expected private + bankara unlock flags: %v", lv)
+		}
+
+		high := &toyohrpb.SaveRecord{SaveData: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"PlayerRank":    iv(14), // Level 15
+			"PlayerRankExp": iv(1234),
+			"WeaponLicense": iv(5),
+			"LobbyVersus": mapVal(map[string]*commonpb.Value{
+				"IsWatchedAfterFirstBattle":   bv(true),
+				"IsWatchedUnlockBankaraMatch": bv(true),
+			}),
+		}}}
+		if applyStarterUnlock(high) {
+			t.Fatal("expected high save to be untouched")
+		}
+		hf := high.GetSaveData().GetFields()
+		if hf["PlayerRank"].GetIntegerValue() != 14 || hf["PlayerRankExp"].GetIntegerValue() != 1234 || hf["WeaponLicense"].GetIntegerValue() != 5 {
+			t.Fatalf("high save mutated: rank=%d exp=%d lic=%d",
+				hf["PlayerRank"].GetIntegerValue(), hf["PlayerRankExp"].GetIntegerValue(), hf["WeaponLicense"].GetIntegerValue())
+		}
+	})
 }

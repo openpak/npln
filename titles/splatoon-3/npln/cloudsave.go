@@ -24,6 +24,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -182,6 +183,92 @@ func ensureTag(uid string, rec *toyohrpb.SaveRecord) string {
 	return tag
 }
 
+// starterUnlockPolicy reads the optional starter-unlock environment configuration:
+//   - NPLN_S3_UNLOCK_PRIVATE: default true ("0"/"false"/"off" disables). Sets
+//     LobbyVersus.IsWatchedAfterFirstBattle = true so Level 1 accounts are not soft-locked
+//     behind an 8-player public Turf War match before entering Private Battles.
+//   - NPLN_S3_STARTER_LEVEL: default 1 (no level bump; clamped to 1..10). When > 1, raises
+//     0-indexed PlayerRank to level-1 (resetting per-level PlayerRankExp to 0 and adding the
+//     matching WeaponLicense delta), and sets LobbyVersus.IsWatchedUnlockBankaraMatch = true
+//     when level >= 10. Never downgrades an existing higher-level save.
+func starterUnlockPolicy() (unlockPrivate bool, starterLevel int64) {
+	unlockPrivate = true
+	if raw := strings.ToLower(strings.TrimSpace(os.Getenv("NPLN_S3_UNLOCK_PRIVATE"))); raw != "" {
+		switch raw {
+		case "0", "false", "no", "off":
+			unlockPrivate = false
+		}
+	}
+	starterLevel = 1
+	if raw := strings.TrimSpace(os.Getenv("NPLN_S3_STARTER_LEVEL")); raw != "" {
+		if n, err := strconv.ParseInt(raw, 10, 64); err == nil && n > 1 {
+			if n > 10 {
+				n = 10
+			}
+			starterLevel = n
+			unlockPrivate = true
+		}
+	}
+	return unlockPrivate, starterLevel
+}
+
+func ensureLobbyVersusMap(rec *toyohrpb.SaveRecord) map[string]*commonpb.Value {
+	if rec.SaveData == nil {
+		rec.SaveData = &commonpb.MapValue{}
+	}
+	if rec.SaveData.Fields == nil {
+		rec.SaveData.Fields = map[string]*commonpb.Value{}
+	}
+	lv := rec.SaveData.Fields["LobbyVersus"].GetMapValue()
+	if lv == nil {
+		lv = &commonpb.MapValue{Fields: map[string]*commonpb.Value{}}
+		rec.SaveData.Fields["LobbyVersus"] = &commonpb.Value{ValueType: &commonpb.Value_MapValue{MapValue: lv}}
+	}
+	if lv.Fields == nil {
+		lv.Fields = map[string]*commonpb.Value{}
+	}
+	return lv.Fields
+}
+
+// applyStarterUnlock applies the configured starter unlock policy to rec in-place and reports
+// whether any field changed. Safe and idempotent: never downgrades existing progress.
+func applyStarterUnlock(rec *toyohrpb.SaveRecord) bool {
+	if rec == nil {
+		return false
+	}
+	unlockPrivate, starterLevel := starterUnlockPolicy()
+	if !unlockPrivate && starterLevel <= 1 {
+		return false
+	}
+	changed := false
+	lv := ensureLobbyVersusMap(rec)
+	if unlockPrivate {
+		if v := lv["IsWatchedAfterFirstBattle"]; v == nil || !v.GetBooleanValue() {
+			lv["IsWatchedAfterFirstBattle"] = bv(true)
+			changed = true
+		}
+	}
+	if starterLevel > 1 {
+		targetRank := starterLevel - 1 // Splatoon 3 PlayerRank is 0-indexed (0 = Level 1, 9 = Level 10).
+		curRank := rec.SaveData.Fields["PlayerRank"].GetIntegerValue()
+		if curRank < targetRank {
+			delta := targetRank - curRank
+			rec.SaveData.Fields["PlayerRank"] = iv(targetRank)
+			rec.SaveData.Fields["PlayerRankExp"] = iv(0)
+			curLic := rec.SaveData.Fields["WeaponLicense"].GetIntegerValue()
+			rec.SaveData.Fields["WeaponLicense"] = iv(curLic + delta)
+			changed = true
+		}
+		if starterLevel >= 10 {
+			if v := lv["IsWatchedUnlockBankaraMatch"]; v == nil || !v.GetBooleanValue() {
+				lv["IsWatchedUnlockBankaraMatch"] = bv(true)
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
 // normStored stores an empty array as null, at every depth.
 func normStored(v *commonpb.Value) *commonpb.Value {
 	if av := v.GetArrayValue(); av != nil {
@@ -247,6 +334,18 @@ func getSaveRecord(_ any, ss grpc.ServerStream) error {
 	}
 	saves.mu.Lock()
 	rec, err := saves.load(uid)
+	if err == nil && rec != nil && applyStarterUnlock(rec) {
+		now := time.Now().UTC()
+		if prev := rec.GetUpdateTime().AsTime(); !now.After(prev) {
+			now = prev.Add(time.Millisecond)
+		}
+		rec.UpdateTime = timestamppb.New(now)
+		if serr := saves.store(uid, rec); serr != nil {
+			log.Printf("[CloudSave] get starter-unlock store: %s", redact.Err(serr))
+		} else {
+			log.Printf("[CloudSave] get: applied starter unlock")
+		}
+	}
 	saves.mu.Unlock()
 	if err != nil {
 		log.Printf("[CloudSave] get: %s", redact.Err(err))
@@ -282,6 +381,7 @@ func (c *cloudSave) CreateSaveRecord(ctx context.Context, req *toyohrpb.CreateSa
 	mergeSave(data, rec.GetSaveData())
 	rec.SaveData = data
 	ensureTag(uid, rec)
+	applyStarterUnlock(rec)
 	now := timestamppb.New(time.Now().UTC())
 	rec.Name, rec.CreateTime, rec.UpdateTime = recordName(uid), now, now
 	if err := saves.store(uid, rec); err != nil {
@@ -325,6 +425,7 @@ func (c *cloudSave) WriteSaveRecord(ctx context.Context, req *toyohrpb.WriteSave
 	}
 	mergeSave(rec.SaveData, req.GetSaveRecord().GetSaveData())
 	ensureTag(uid, rec)
+	applyStarterUnlock(rec)
 	now := time.Now().UTC()
 	if prev := rec.GetUpdateTime().AsTime(); !now.After(prev) {
 		now = prev.Add(time.Millisecond) // strictly increasing: it is the client's next token

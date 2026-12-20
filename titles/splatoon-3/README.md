@@ -59,6 +59,8 @@ your own file if you hold a real one.
 | `NPLN_EVENTS_FILE` | Big Run / Eggstra Work / Challenge fallback JSON file when Postgres is unset (default `events.json` next to `NPLN_ROTATION`) |
 | `NPLN_EVENT_TALLIES` | live event verdict/participant tally fallback JSON file when Postgres is unset (default `eventtallies.json` next to `NPLN_EVENTS_FILE`) |
 | `NPLN_FEST_ADMIN_KEY` | shared secret (`X-Internal-Key`) enabling `/internal/v1/fests/*` and `/internal/v1/events/*` management routes on `HEALTH_LISTEN` |
+| `NPLN_S3_UNLOCK_PRIVATE` | default `true` (`0`/`false`/`off` disables): sets `LobbyVersus.IsWatchedAfterFirstBattle = true` on `CloudSave` create/read/write so Level 1 accounts can enter Private Battles without completing an 8-player public Turf War match first |
+| `NPLN_S3_STARTER_LEVEL` | optional minimum player level (`1`–`10`, default `1` = no level bump): when `> 1`, raises 0-indexed `PlayerRank` to `level - 1`, resets `PlayerRankExp` to `0`, adds the matching `WeaponLicense` delta, and sets `LobbyVersus.IsWatchedUnlockBankaraMatch = true` when `>= 10` (never downgrades higher-level saves) |
 
 Auth flow: the game sends its BAAS id_token; the `openpak` claim inside it was signed by nx-baas. This
 server POSTs that claim to `/internal/switch/identity`, gets back `{pid, baas_user_id, nickname,

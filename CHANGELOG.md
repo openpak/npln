@@ -13,6 +13,10 @@ of truth; this file is the readable summary.
 
 ## Unreleased
 
+- **Splatoon 3 Private Battle unlock on CloudSave** (`titles/splatoon-3/`, openpak/prds#624):
+  - Automatically set `LobbyVersus.IsWatchedAfterFirstBattle = true` on `CreateSaveRecord`, `GetSaveRecord`, and `WriteSaveRecord` (controlled by `NPLN_S3_UNLOCK_PRIVATE`, default `true`) so Level 1 accounts can enter Private Battles and join friends without first needing an 8-player public Turf War match.
+  - Added optional `NPLN_S3_STARTER_LEVEL` (`1`–`10`, default `1` = no level bump) to raise 0-indexed `PlayerRank`, reset per-level `PlayerRankExp`, add the matching `WeaponLicense` delta, and unlock Anarchy Battles (`IsWatchedUnlockBankaraMatch = true`) at Level 10 without downgrading existing saves.
+
 - Register Minecraft Bedrock (`0100D71004694000`, `NPLN_TITLE=minecraft-bedrock`, tenant `tenants/t-b4c1082f-lp1`, ports `21132`/`21133`/`24580`, `ConfigProperties: true`, `DefaultMaxParticipants: 8`, `RewardsMetric: "game_sessions.minecraft"`) observed live on Switch update `v1.26.71` (`openpak/prds#625`).
 
 - **Human: Fall Flat v1.6.4 review, 8-player lobby fix, participation enforcement, and Rewards metrics** (`titles/human-fall-flat/`, `titles/stardew-valley/npln/`):
