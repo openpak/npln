@@ -279,7 +279,20 @@ func TestGesoTownAPI(t *testing.T) {
 	if rec := call("GET", "/internal/v1/s3/gesotown/1800055501", "s3-internal-secret", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"main_skill":104`) {
 		t.Fatalf("GET after PUT: %d %s", rec.Code, rec.Body.String())
 	}
+	// Second PUT queues behind the active order rather than replacing it.
+	if rec := call("PUT", "/internal/v1/s3/gesotown/1800055501", "s3-internal-secret", `{"gear_kind":0,"gear_id":5000,"main_skill":13,"price":1,"source":"rewards","item_id":"splatoon-3-head-studio-headphones","label":"Studio Headphones (Intensify Action)"}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"gear_id":5010`) || !strings.Contains(rec.Body.String(), `"queue":[`) || !strings.Contains(rec.Body.String(), `"gear_id":5000`) {
+		t.Fatalf("second PUT should queue: %d %s", rec.Code, rec.Body.String())
+	}
+	// Bad queue index returns 400.
+	if rec := call("DELETE", "/internal/v1/s3/gesotown/1800055501?index=9", "s3-internal-secret", ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("out-of-range DELETE index: got %d want 400", rec.Code)
+	}
+	// DELETE active promotes queued item 5000.
+	if rec := call("DELETE", "/internal/v1/s3/gesotown/1800055501", "s3-internal-secret", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"gear_id":5000`) {
+		t.Fatalf("DELETE active should promote queued order: %d %s", rec.Code, rec.Body.String())
+	}
+	// DELETE final active leaves order:null.
 	if rec := call("DELETE", "/internal/v1/s3/gesotown/1800055501", "s3-internal-secret", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"order":null`) {
-		t.Fatalf("DELETE order: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("DELETE final order: %d %s", rec.Code, rec.Body.String())
 	}
 }

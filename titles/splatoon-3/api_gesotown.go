@@ -41,7 +41,7 @@ func parseGesoTownPID(w http.ResponseWriter, r *http.Request) (uint64, bool) {
 
 func writeGesoTownErr(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, npln.ErrBadGesoTownOrder):
+	case errors.Is(err, npln.ErrBadGesoTownOrder), errors.Is(err, npln.ErrBadGesoTownQueueIndex):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 	case errors.Is(err, npln.ErrGesoTownIdentity):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
@@ -85,6 +85,39 @@ func putGesoTown(w http.ResponseWriter, r *http.Request) {
 func deleteGesoTown(w http.ResponseWriter, r *http.Request) {
 	pid, ok := parseGesoTownPID(w, r)
 	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	if rawIdx := strings.TrimSpace(q.Get("index")); rawIdx != "" {
+		idx, err := strconv.Atoi(rawIdx)
+		if err != nil || idx < 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid queue index"})
+			return
+		}
+		st, err := npln.DeleteGesoTownQueueItem(pid, idx)
+		if err != nil {
+			writeGesoTownErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, st)
+		return
+	}
+	switch strings.TrimSpace(q.Get("scope")) {
+	case "queue":
+		st, err := npln.ClearGesoTownOrders(pid, false)
+		if err != nil {
+			writeGesoTownErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, st)
+		return
+	case "all":
+		st, err := npln.ClearGesoTownOrders(pid, true)
+		if err != nil {
+			writeGesoTownErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, st)
 		return
 	}
 	st, err := npln.DeleteGesoTownOrder(pid)

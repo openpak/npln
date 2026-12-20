@@ -69,10 +69,14 @@ func eraseUsers(_ context.Context, uids []string) (int, error) {
 	notifyPresenceWatchersLocked()
 	live.Unlock()
 
+	var erasedBaas []string
 	userDir.Lock()
 	for u := range set {
 		stardew.ForgetAppVersion(u)
 		if rec, ok := userDir.byUID[u]; ok {
+			if rec.BaasUserID != "" {
+				erasedBaas = append(erasedBaas, rec.BaasUserID)
+			}
 			delete(userDir.byUID, u)
 			delete(userDir.byPID, rec.PID)
 			delete(userDir.byBaas, rec.BaasUserID)
@@ -167,6 +171,13 @@ func eraseUsers(_ context.Context, uids []string) (int, error) {
 		return n + gc, gerr
 	} else {
 		n += gc
+	}
+
+	// GesoTown delivery queue & Rewards delivery tracking.
+	if qc, qerr := gesoTownQueues.eraseUsers(set, erasedBaas); qerr != nil {
+		return n + qc, qerr
+	} else {
+		n += qc
 	}
 
 	// User documents (…/users/<uid>/…). The store has no owner field; the path is the owner.

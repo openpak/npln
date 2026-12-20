@@ -13,6 +13,11 @@ of truth; this file is the readable summary.
 
 ## Unreleased
 
+- **Splatoon 3 automatic Rewards gear delivery queue** (`titles/splatoon-3/`, openpak/prds#653):
+  - Auto-sync owned `splatoon-3` items from OpenPak Rewards (`GET /internal/v1/adapter/inventory` via `REWARDS_URL` / `REWARDS_EVENTS_URL` with ETag caching and lazy catalog label lookup) into a persisted per-player delivery queue (`npln.blobs` kind `gesotown_queue`, atomic `gesotown_queue.json` fallback, cleared on account erasure) whenever the console reads `users/<uid>/orders/order` or OpenSplat checks order status.
+  - Automatically materialize the front of the queue into `users/<uid>/orders/order` when empty, and immediately promote the next queued item whenever Murch/Spyke deletes the active order in `CommitDocuments` (or when cancelled via `DELETE /internal/v1/s3/gesotown/{pid}`).
+  - Updated `PUT /internal/v1/s3/gesotown/{pid}` to queue behind an active order instead of overwriting it, and added `?index=<n>` and `?scope=queue|all` queue management options on `DELETE /internal/v1/s3/gesotown/{pid}`.
+
 - **Splatoon 3 Private Battle unlock on CloudSave** (`titles/splatoon-3/`, openpak/prds#624):
   - Automatically set `LobbyVersus.IsWatchedAfterFirstBattle = true` on `CreateSaveRecord`, `GetSaveRecord`, and `WriteSaveRecord` (controlled by `NPLN_S3_UNLOCK_PRIVATE`, default `true`) so Level 1 accounts can enter Private Battles and join friends without first needing an 8-player public Turf War match.
   - Added optional `NPLN_S3_STARTER_LEVEL` (`1`–`10`, default `1` = no level bump) to raise 0-indexed `PlayerRank`, reset per-level `PlayerRankExp`, add the matching `WeaponLicense` delta, and unlock Anarchy Battles (`IsWatchedUnlockBankaraMatch = true`) at Level 10 without downgrading existing saves.

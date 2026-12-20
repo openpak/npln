@@ -16,6 +16,7 @@ package npln
 // UpdateTime.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -41,14 +42,17 @@ type GesoTownOrder struct {
 	Price     int32  `json:"price"` // must be >= 1 (Splatoon 3 checks Price > 0)
 	Source    string `json:"source,omitempty"`
 	Label     string `json:"label,omitempty"`
+	ItemID    string `json:"item_id,omitempty"`
+	GameRef   string `json:"game_ref,omitempty"`
 	OrderedAt int64  `json:"ordered_at,omitempty"`
 }
 
 // GesoTownStatus is the HTTP JSON payload returned by /internal/v1/s3/gesotown/{pid}.
 type GesoTownStatus struct {
-	PID   uint64         `json:"pid"`
-	UID   string         `json:"uid"`
-	Order *GesoTownOrder `json:"order"`
+	PID   uint64          `json:"pid"`
+	UID   string          `json:"uid"`
+	Order *GesoTownOrder  `json:"order"`
+	Queue []GesoTownOrder `json:"queue,omitempty"`
 }
 
 // validS3MainSkills lists the 26 playable MainSkill integers accepted by Splatoon 3's
@@ -109,6 +113,14 @@ func validateGesoTownOrder(ord GesoTownOrder) (GesoTownOrder, error) {
 	if len(ord.Label) > 120 {
 		ord.Label = ord.Label[:120]
 	}
+	ord.ItemID = strings.TrimSpace(ord.ItemID)
+	if len(ord.ItemID) > 96 {
+		ord.ItemID = ord.ItemID[:96]
+	}
+	ord.GameRef = strings.TrimSpace(ord.GameRef)
+	if len(ord.GameRef) > 64 {
+		ord.GameRef = ord.GameRef[:64]
+	}
 	return ord, nil
 }
 
@@ -133,6 +145,12 @@ func encodeGesoTownDoc(path string, ord GesoTownOrder, now time.Time) *ugcpb.Doc
 	}
 	if ord.Label != "" {
 		fields["OpenPakLabel"] = sv(ord.Label)
+	}
+	if ord.ItemID != "" {
+		fields["OpenPakItemId"] = sv(ord.ItemID)
+	}
+	if ord.GameRef != "" {
+		fields["OpenPakGameRef"] = sv(ord.GameRef)
 	}
 	return &ugcpb.Document{
 		Name:       path,
@@ -179,6 +197,8 @@ func decodeGesoTownDoc(d *ugcpb.Document) *GesoTownOrder {
 		Price:     price,
 		Source:    fields["OpenPakSource"].GetStringValue(),
 		Label:     fields["OpenPakLabel"].GetStringValue(),
+		ItemID:    fields["OpenPakItemId"].GetStringValue(),
+		GameRef:   fields["OpenPakGameRef"].GetStringValue(),
 		OrderedAt: orderedAt,
 	}
 }
@@ -200,85 +220,160 @@ func activeUGCStore() *ugcStore {
 	return store
 }
 
-func resolveUIDForPID(pid uint64) (string, error) {
+func resolveIdentityForPID(pid uint64) (uid, baas string, err error) {
 	if pid == 0 {
-		return "", fmt.Errorf("%w: missing pid", ErrGesoTownIdentity)
+		return "", "", fmt.Errorf("%w: missing pid", ErrGesoTownIdentity)
 	}
 	userDir.Lock()
-	uid := userDir.byPID[pid]
-	userDir.Unlock()
+	uid = userDir.byPID[pid]
 	if uid != "" {
-		return uid, nil
+		baas = userDir.byUID[uid].BaasUserID
+	}
+	userDir.Unlock()
+	if uid != "" && baas != "" {
+		return uid, baas, nil
 	}
 	acc, err := lookupAccount(pid)
 	if err != nil || acc == nil || acc.UserID() == "" {
-		return "", fmt.Errorf("%w: %v", ErrGesoTownIdentity, err)
+		if uid != "" {
+			return uid, baas, nil
+		}
+		return "", "", fmt.Errorf("%w: %v", ErrGesoTownIdentity, err)
 	}
 	uid = acc.UserID()
-	rememberUserIdentity(pid, uid, acc.BaasUserID)
-	return uid, nil
+	baas = acc.BaasUserID
+	rememberUserIdentity(pid, uid, baas)
+	return uid, baas, nil
 }
 
-// GetGesoTownOrder returns the pending GesoTown order for the given Switch PID, if any.
+func copyGesoTownQueue(src []GesoTownOrder) []GesoTownOrder {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]GesoTownOrder, len(src))
+	copy(out, src)
+	return out
+}
+
+// GetGesoTownOrder syncs newly redeemed Splatoon 3 Rewards items, promotes the queue if the
+// active slot is empty, and returns the pending order and waiting queue for the given Switch PID.
 func GetGesoTownOrder(pid uint64) (*GesoTownStatus, error) {
-	uid, err := resolveUIDForPID(pid)
+	uid, baas, err := resolveIdentityForPID(pid)
 	if err != nil {
 		return nil, err
 	}
 	store := activeUGCStore()
-	path := gesoTownOrderPath(uid)
-	store.mu.Lock()
-	doc := store.docs[path]
-	store.mu.Unlock()
+	gesoTownQueues.syncRewards(context.Background(), uid, baas, store, true)
+
+	gesoTownQueues.mu.Lock()
+	defer gesoTownQueues.mu.Unlock()
+	order, err := gesoTownQueues.promoteLocked(uid, store)
+	if err != nil {
+		return nil, err
+	}
+	u := gesoTownQueues.getUserLocked(uid)
 	return &GesoTownStatus{
 		PID:   pid,
 		UID:   uid,
-		Order: decodeGesoTownDoc(doc),
+		Order: order,
+		Queue: copyGesoTownQueue(u.Queue),
 	}, nil
 }
 
-// PutGesoTownOrder writes or replaces the player's pending GesoTown gear order in UGC storage.
+// PutGesoTownOrder writes the order directly into users/<uid>/orders/order when no order is
+// pending, or appends it to the player's delivery queue when an order is already waiting at
+// Murch/Spyke.
 func PutGesoTownOrder(pid uint64, ord GesoTownOrder) (*GesoTownStatus, error) {
 	ord, err := validateGesoTownOrder(ord)
 	if err != nil {
 		return nil, err
 	}
-	uid, err := resolveUIDForPID(pid)
+	uid, _, err := resolveIdentityForPID(pid)
 	if err != nil {
 		return nil, err
 	}
 	store := activeUGCStore()
 	path := gesoTownOrderPath(uid)
 	now := time.Now().UTC()
-	doc := encodeGesoTownDoc(path, ord, now)
-	store.mu.Lock()
-	old := store.docs[path]
-	store.docs[path] = doc
-	if err := store.persist(); err != nil {
-		if old != nil {
-			store.docs[path] = old
-		} else {
-			delete(store.docs, path)
+
+	gesoTownQueues.mu.Lock()
+	defer gesoTownQueues.mu.Unlock()
+	u := gesoTownQueues.getUserLocked(uid)
+	queueDirty := false
+	if ord.ItemID != "" {
+		if _, seen := u.Delivered[ord.ItemID]; !seen {
+			u.Delivered[ord.ItemID] = now.Unix()
+			queueDirty = true
 		}
+	}
+
+	store.mu.Lock()
+	active := decodeGesoTownDoc(store.docs[path])
+	if active == nil {
+		doc := encodeGesoTownDoc(path, ord, now)
+		store.docs[path] = doc
+		if err := store.persist(); err != nil {
+			delete(store.docs, path)
+			store.mu.Unlock()
+			return nil, err
+		}
+		active = decodeGesoTownDoc(doc)
 		store.mu.Unlock()
-		return nil, err
+		if queueDirty {
+			if err := gesoTownQueues.saveUserLocked(uid); err != nil {
+				return nil, err
+			}
+		}
+		return &GesoTownStatus{
+			PID:   pid,
+			UID:   uid,
+			Order: active,
+			Queue: copyGesoTownQueue(u.Queue),
+		}, nil
 	}
 	store.mu.Unlock()
+
+	// An order is already active at Murch/Spyke: enqueue unless an identical order is already pending or queued.
+	if !sameGesoTownOrder(*active, ord) {
+		dup := false
+		for _, existing := range u.Queue {
+			if sameGesoTownOrder(existing, ord) {
+				dup = true
+				break
+			}
+		}
+		if !dup && len(u.Queue) < gesoTownMaxQueue {
+			ord.OrderedAt = now.Unix()
+			u.Queue = append(u.Queue, ord)
+			queueDirty = true
+		}
+	}
+	if queueDirty {
+		if err := gesoTownQueues.saveUserLocked(uid); err != nil {
+			return nil, err
+		}
+	}
 	return &GesoTownStatus{
 		PID:   pid,
 		UID:   uid,
-		Order: decodeGesoTownDoc(doc),
+		Order: active,
+		Queue: copyGesoTownQueue(u.Queue),
 	}, nil
 }
 
-// DeleteGesoTownOrder clears any pending GesoTown gear order for the given Switch PID.
+// DeleteGesoTownOrder cancels the active GesoTown order for the given Switch PID and immediately
+// promotes the next queued order (if any) into users/<uid>/orders/order.
 func DeleteGesoTownOrder(pid uint64) (*GesoTownStatus, error) {
-	uid, err := resolveUIDForPID(pid)
+	uid, _, err := resolveIdentityForPID(pid)
 	if err != nil {
 		return nil, err
 	}
 	store := activeUGCStore()
 	path := gesoTownOrderPath(uid)
+
+	gesoTownQueues.mu.Lock()
+	defer gesoTownQueues.mu.Unlock()
+
 	store.mu.Lock()
 	old, existed := store.docs[path]
 	if existed {
@@ -290,9 +385,92 @@ func DeleteGesoTownOrder(pid uint64) (*GesoTownStatus, error) {
 		}
 	}
 	store.mu.Unlock()
+
+	order, err := gesoTownQueues.promoteLocked(uid, store)
+	if err != nil {
+		return nil, err
+	}
+	u := gesoTownQueues.getUserLocked(uid)
 	return &GesoTownStatus{
 		PID:   pid,
 		UID:   uid,
-		Order: nil,
+		Order: order,
+		Queue: copyGesoTownQueue(u.Queue),
+	}, nil
+}
+
+// DeleteGesoTownQueueItem removes one waiting item from the player's delivery queue by 0-based index.
+func DeleteGesoTownQueueItem(pid uint64, index int) (*GesoTownStatus, error) {
+	uid, _, err := resolveIdentityForPID(pid)
+	if err != nil {
+		return nil, err
+	}
+	store := activeUGCStore()
+	path := gesoTownOrderPath(uid)
+
+	gesoTownQueues.mu.Lock()
+	defer gesoTownQueues.mu.Unlock()
+	u := gesoTownQueues.getUserLocked(uid)
+	if index < 0 || index >= len(u.Queue) {
+		return nil, fmt.Errorf("%w: %d", ErrBadGesoTownQueueIndex, index)
+	}
+	next := make([]GesoTownOrder, 0, len(u.Queue)-1)
+	next = append(next, u.Queue[:index]...)
+	next = append(next, u.Queue[index+1:]...)
+	u.Queue = next
+	if err := gesoTownQueues.saveUserLocked(uid); err != nil {
+		return nil, err
+	}
+
+	store.mu.Lock()
+	active := decodeGesoTownDoc(store.docs[path])
+	store.mu.Unlock()
+	return &GesoTownStatus{
+		PID:   pid,
+		UID:   uid,
+		Order: active,
+		Queue: copyGesoTownQueue(u.Queue),
+	}, nil
+}
+
+// ClearGesoTownOrders clears all waiting queued items, and optionally also clears the active order
+// without promoting anything.
+func ClearGesoTownOrders(pid uint64, includeActive bool) (*GesoTownStatus, error) {
+	uid, _, err := resolveIdentityForPID(pid)
+	if err != nil {
+		return nil, err
+	}
+	store := activeUGCStore()
+	path := gesoTownOrderPath(uid)
+
+	gesoTownQueues.mu.Lock()
+	defer gesoTownQueues.mu.Unlock()
+	u := gesoTownQueues.getUserLocked(uid)
+	if len(u.Queue) > 0 {
+		u.Queue = nil
+		if err := gesoTownQueues.saveUserLocked(uid); err != nil {
+			return nil, err
+		}
+	}
+
+	store.mu.Lock()
+	if includeActive {
+		if old, existed := store.docs[path]; existed {
+			delete(store.docs, path)
+			if err := store.persist(); err != nil {
+				store.docs[path] = old
+				store.mu.Unlock()
+				return nil, err
+			}
+		}
+	}
+	active := decodeGesoTownDoc(store.docs[path])
+	store.mu.Unlock()
+
+	return &GesoTownStatus{
+		PID:   pid,
+		UID:   uid,
+		Order: active,
+		Queue: nil,
 	}, nil
 }

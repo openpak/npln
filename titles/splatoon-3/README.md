@@ -54,7 +54,8 @@ your own file if you hold a real one.
 | `NX_INTERNAL_KEY` | nx-baas's `NX_INTERNAL_KEY`, sent as `X-Internal-Key` |
 | `NPLN_JWT_KEY` | persisted ES256 key for the access tokens (a restart otherwise invalidates every live session) |
 | `NPLN_FRIENDS_CHUNK_BYTES` | byte budget for one friend-list stream message, default 4096. The whole graph in one message is a measured crash |
-| `REWARDS_EVENTS_URL` / `REWARDS_EVENTS_KEY[_FILE]` | rewards events API; with both set, online sessions (3 minutes together in a room, `REWARDS_SESSION_MIN`) count as `turf_sessions.s3` |
+| `REWARDS_EVENTS_URL` / `REWARDS_EVENTS_KEY[_FILE]` | rewards events API; with both set, online sessions (3 minutes together in a room, `REWARDS_SESSION_MIN`) count as `turf_sessions.s3`, and (unless overridden by `REWARDS_URL`) owned `splatoon-3` Rewards gear auto-queues for Murch / Spyke delivery |
+| `REWARDS_URL` / `REWARDS_KEY[_FILE]` | optional override for the OpenPak Rewards API base URL and internal key used by automatic GesoTown Rewards gear delivery queuing (defaults to `REWARDS_EVENTS_URL` / `REWARDS_EVENTS_KEY[_FILE]`; set `REWARDS_URL` when `REWARDS_EVENTS_URL` points to `emitd`) |
 | `NPLN_ROTATION` | rotation file, default `rotation.json` |
 | `NPLN_EVENTS_FILE` | Big Run / Eggstra Work / Challenge fallback JSON file when Postgres is unset (default `events.json` next to `NPLN_ROTATION`) |
 | `NPLN_EVENT_TALLIES` | live event verdict/participant tally fallback JSON file when Postgres is unset (default `eventtallies.json` next to `NPLN_EVENTS_FILE`) |
