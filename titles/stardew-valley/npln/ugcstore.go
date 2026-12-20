@@ -499,12 +499,31 @@ func (u *ugcStore) CommitDocuments(ctx context.Context, req *ugcpb.CommitDocumen
 
 // masked keeps only a read mask's fields.
 func masked(d *ugcpb.Document, m *fieldmaskpb.FieldMask) *ugcpb.Document {
-	if len(m.GetPaths()) == 0 {
+	paths := m.GetPaths()
+	if len(paths) == 0 {
 		return d
 	}
 	p := &ugcpb.StructuredQuery_Projection{}
-	for _, f := range m.GetPaths() {
+	for _, raw := range paths {
+		f := strings.TrimSpace(raw)
+		if f == "" || f == "*" || f == "fields" || f == "fields.*" {
+			return d
+		}
+		if strings.HasPrefix(f, "fields.") {
+			f = strings.TrimPrefix(f, "fields.")
+			if f == "" || f == "*" {
+				return d
+			}
+		}
+		if f == "name" || f == "create_time" || f == "update_time" {
+			continue
+		}
 		p.Fields = append(p.Fields, &ugcpb.StructuredQuery_FieldReference{FieldPath: f})
+	}
+	if len(p.Fields) == 0 {
+		out := proto.Clone(d).(*ugcpb.Document)
+		out.Fields = &commonpb.MapValue{}
+		return out
 	}
 	return project(d, p)
 }

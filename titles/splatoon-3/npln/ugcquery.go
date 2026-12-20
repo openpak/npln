@@ -397,12 +397,35 @@ func projectDoc(d *ugcpb.Document, p *ugcpb.StructuredQuery_Projection) *ugcpb.D
 }
 
 func applyReadMask(d *ugcpb.Document, m *fieldmaskpb.FieldMask) *ugcpb.Document {
-	if len(m.GetPaths()) == 0 {
+	paths := m.GetPaths()
+	if len(paths) == 0 {
 		return d
 	}
 	p := &ugcpb.StructuredQuery_Projection{}
-	for _, f := range m.GetPaths() {
+	for _, raw := range paths {
+		f := strings.TrimSpace(raw)
+		// Document-level FieldMask paths requesting all fields (e.g. "fields", "*", "fields.*",
+		// or an empty path) must return the full Document.fields payload intact.
+		if f == "" || f == "*" || f == "fields" || f == "fields.*" {
+			return d
+		}
+		// Strip protobuf Document-level "fields." prefix when projecting specific subfields.
+		if strings.HasPrefix(f, "fields.") {
+			f = strings.TrimPrefix(f, "fields.")
+			if f == "" || f == "*" {
+				return d
+			}
+		}
+		// Top-level Document metadata fields are not keys inside Document.fields.
+		if f == "name" || f == "create_time" || f == "update_time" {
+			continue
+		}
 		p.Fields = append(p.Fields, &ugcpb.StructuredQuery_FieldReference{FieldPath: f})
+	}
+	if len(p.Fields) == 0 {
+		out := proto.Clone(d).(*ugcpb.Document)
+		out.Fields = &commonpb.MapValue{}
+		return out
 	}
 	return projectDoc(d, p)
 }

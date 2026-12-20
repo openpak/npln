@@ -529,6 +529,41 @@ func TestUgcQueryDownloadAndShortAlias(t *testing.T) {
 		t.Fatalf("BulkGetDocuments masked doc: %v", gd)
 	}
 
+	// Document-level FieldMask paths ("fields", "*", "fields.*", "", "fields.<subpath>", metadata-only).
+	for _, paths := range [][]string{{"fields"}, {"*"}, {"fields.*"}, {""}} {
+		bgAll := &fakeBulkGetStream{ctx: ctx}
+		if err := ugc.BulkGetDocuments(&ugcpb.BulkGetDocumentsRequest{
+			Names:    []string{Tenant + ugcDocsPart + p1},
+			ReadMask: &fieldmaskpb.FieldMask{Paths: paths},
+		}, bgAll); err != nil || len(bgAll.out) != 1 {
+			t.Fatalf("BulkGetDocuments mask %v: len=%d err=%v", paths, len(bgAll.out), err)
+		}
+		allDoc := bgAll.out[0].GetFound()
+		if allDoc == nil || allDoc.GetFields().GetFields()["score"].GetIntegerValue() != 100 || allDoc.GetFields().GetFields()["mode"].GetStringValue() != "regular" {
+			t.Fatalf("BulkGetDocuments mask %v stripped fields: %v", paths, allDoc)
+		}
+	}
+	bgPref := &fakeBulkGetStream{ctx: ctx}
+	if err := ugc.BulkGetDocuments(&ugcpb.BulkGetDocumentsRequest{
+		Names:    []string{Tenant + ugcDocsPart + p1},
+		ReadMask: &fieldmaskpb.FieldMask{Paths: []string{"fields.score"}},
+	}, bgPref); err != nil || len(bgPref.out) != 1 {
+		t.Fatalf("BulkGetDocuments fields.score: len=%d err=%v", len(bgPref.out), err)
+	}
+	if prefDoc := bgPref.out[0].GetFound(); prefDoc == nil || prefDoc.GetFields().GetFields()["score"].GetIntegerValue() != 100 || prefDoc.GetFields().GetFields()["mode"] != nil {
+		t.Fatalf("BulkGetDocuments fields.score doc: %v", prefDoc)
+	}
+	bgMeta := &fakeBulkGetStream{ctx: ctx}
+	if err := ugc.BulkGetDocuments(&ugcpb.BulkGetDocumentsRequest{
+		Names:    []string{Tenant + ugcDocsPart + p1},
+		ReadMask: &fieldmaskpb.FieldMask{Paths: []string{"name", "update_time"}},
+	}, bgMeta); err != nil || len(bgMeta.out) != 1 {
+		t.Fatalf("BulkGetDocuments metadata-only: len=%d err=%v", len(bgMeta.out), err)
+	}
+	if metaDoc := bgMeta.out[0].GetFound(); metaDoc == nil || len(metaDoc.GetFields().GetFields()) != 0 {
+		t.Fatalf("BulkGetDocuments metadata-only should omit fields: %v", metaDoc)
+	}
+
 	// IssueAttachmentUri + HTTP ServeDrawing download round-trip.
 	dl, err := ugc.IssueAttachmentUri(ctx, &ugcpb.IssueAttachmentUriRequest{
 		Parent:     Tenant + ugcDocsPart + p1,

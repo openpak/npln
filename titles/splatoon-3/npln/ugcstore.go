@@ -223,8 +223,9 @@ func (u *ugcStore) getDocument(_ any, ss grpc.ServerStream) error {
 		}
 		return notFound("Document", path)
 	}
-	log.Printf("[Ugc] GetDocument %s -> found", docKind(path))
-	return ss.SendMsg(applyReadMask(named(d, prefix, path), req.GetReadMask()))
+	out := applyReadMask(named(d, prefix, path), req.GetReadMask())
+	log.Printf("[Ugc] GetDocument %s mask=%q -> found (fields=%d)", docKind(path), req.GetReadMask().GetPaths(), len(out.GetFields().GetFields()))
+	return ss.SendMsg(out)
 }
 
 func (u *ugcStore) BulkGetDocuments(req *ugcpb.BulkGetDocumentsRequest, stream grpc.ServerStreamingServer[ugcpb.BulkGetDocumentsResponse]) error {
@@ -480,8 +481,28 @@ func (u *ugcStore) commitDocumentsLocked(ctx context.Context, uid string, req *u
 				nd = proto.Clone(cur).(*ugcpb.Document)
 			}
 			src := o.UpdateDocument.GetDocument().GetFields().GetFields()
-			if mask := o.UpdateDocument.GetUpdateMask().GetPaths(); len(mask) > 0 {
-				for _, p := range mask {
+			replaceAll := false
+			var maskPaths []string
+			for _, raw := range o.UpdateDocument.GetUpdateMask().GetPaths() {
+				p := strings.TrimSpace(raw)
+				if p == "" || p == "*" || p == "fields" || p == "fields.*" {
+					replaceAll = true
+					break
+				}
+				if strings.HasPrefix(p, "fields.") {
+					p = strings.TrimPrefix(p, "fields.")
+					if p == "" || p == "*" {
+						replaceAll = true
+						break
+					}
+				}
+				if p == "name" || p == "create_time" || p == "update_time" {
+					continue
+				}
+				maskPaths = append(maskPaths, p)
+			}
+			if !replaceAll && len(maskPaths) > 0 {
+				for _, p := range maskPaths {
 					setPath(nd.Fields, p, lookupPath(src, p))
 				}
 			} else {

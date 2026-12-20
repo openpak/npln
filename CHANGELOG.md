@@ -13,6 +13,8 @@ of truth; this file is the readable summary.
 
 ## Unreleased
 
+- **Ugcstore `ReadMask` / `UpdateMask` Document-level path fix** (`titles/splatoon-3/`, `titles/stardew-valley/`, openpak/prds#669): handle `google.protobuf.FieldMask` Document-level paths (`"fields"`, `"*"`, `"fields.*"`, `""`, and `"fields.<path>"` prefix) in `applyReadMask` / `masked` and `UpdateMask` instead of treating `"fields"` as a key inside `Document.fields`, fixing empty `fields={}` responses on Splatoon 3 `Ugcstore/GetDocument` calls (including `users/<uid>/orders/order` GesoTown Murch/Spyke pickups and `GameRecord` attribute reads).
+
 - **Splatoon 3 GesoTown SSO `switch_pid` resolution** (`titles/splatoon-3/`, openpak/prds#669): resolve `/internal/v1/s3/gesotown/{pid}` via `userDir.byBaas` and `nx-baas` `POST /internal/switch/identity {"baas_user_id":"<16-hex>"}` when `{pid}` is the decimal 16-hex `baas_user_id` emitted by OpenPak SSO / OpenSplat (instead of only `nx-baas`'s minted `18xxxxxxxx` PID), fixing disabled Murch/Spyke order buttons on `/splatoon3`.
 
 - **Splatoon 3 automatic Rewards gear delivery queue** (`titles/splatoon-3/`, openpak/prds#653):
