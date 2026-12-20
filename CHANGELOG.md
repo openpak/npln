@@ -18,9 +18,10 @@ of truth; this file is the readable summary.
   - Automatically materialize the front of the queue into `users/<uid>/orders/order` when empty, and immediately promote the next queued item whenever Murch/Spyke deletes the active order in `CommitDocuments` (or when cancelled via `DELETE /internal/v1/s3/gesotown/{pid}`).
   - Updated `PUT /internal/v1/s3/gesotown/{pid}` to queue behind an active order instead of overwriting it, and added `?index=<n>` and `?scope=queue|all` queue management options on `DELETE /internal/v1/s3/gesotown/{pid}`.
 
-- **Splatoon 3 Private Battle unlock on CloudSave** (`titles/splatoon-3/`, openpak/prds#624):
+- **Splatoon 3 Private Battle unlock, Level 4 starter boost & Private Battle XP kill switch** (`titles/splatoon-3/`, openpak/prds#624):
   - Automatically set `LobbyVersus.IsWatchedAfterFirstBattle = true` on `CreateSaveRecord`, `GetSaveRecord`, and `WriteSaveRecord` (controlled by `NPLN_S3_UNLOCK_PRIVATE`, default `true`) so Level 1 accounts can enter Private Battles and join friends without first needing an 8-player public Turf War match.
-  - Added optional `NPLN_S3_STARTER_LEVEL` (`1`–`10`, default `1` = no level bump) to raise 0-indexed `PlayerRank`, reset per-level `PlayerRankExp`, add the matching `WeaponLicense` delta, and unlock Anarchy Battles (`IsWatchedUnlockBankaraMatch = true`) at Level 10 without downgrading existing saves.
+  - Raised default `NPLN_S3_STARTER_LEVEL` to `4` (configurable `1`–`10`, set `1`/`0`/`off` to disable) to bump 0-indexed `PlayerRank` to `3` (Level 4), reset per-level `PlayerRankExp`, and add the matching `WeaponLicense` delta (+3 licenses) — unlocking Salmon Run, shops, Catalog, Lockers, and Murch/Spyke right away without downgrading existing saves (and unlocking Anarchy Battles at `10`).
+  - Added server-side `NPLN_S3_PRIVATE_XP` kill switch (default `true`; `0`/`false`/`no`/`off` disables) that strips Private Battle (`MatchMode = 5`) reward keys on `VersusReward` `WriteSaveRecord` calls so Private Battle XP can be switched off immediately server-side even before clients remove the ExeFS patch.
 
 - Register Minecraft Bedrock (`0100D71004694000`, `NPLN_TITLE=minecraft-bedrock`, tenant `tenants/t-b4c1082f-lp1`, ports `21132`/`21133`/`24580`, `ConfigProperties: true`, `DefaultMaxParticipants: 8`, `RewardsMetric: "game_sessions.minecraft"`) observed live on Switch update `v1.26.71` (`openpak/prds#625`).
 

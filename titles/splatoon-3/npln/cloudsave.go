@@ -187,10 +187,12 @@ func ensureTag(uid string, rec *toyohrpb.SaveRecord) string {
 //   - NPLN_S3_UNLOCK_PRIVATE: default true ("0"/"false"/"off" disables). Sets
 //     LobbyVersus.IsWatchedAfterFirstBattle = true so Level 1 accounts are not soft-locked
 //     behind an 8-player public Turf War match before entering Private Battles.
-//   - NPLN_S3_STARTER_LEVEL: default 1 (no level bump; clamped to 1..10). When > 1, raises
-//     0-indexed PlayerRank to level-1 (resetting per-level PlayerRankExp to 0 and adding the
-//     matching WeaponLicense delta), and sets LobbyVersus.IsWatchedUnlockBankaraMatch = true
-//     when level >= 10. Never downgrades an existing higher-level save.
+//   - NPLN_S3_STARTER_LEVEL: default 4 (clamped to 1..10; "0"/"1"/"false"/"no"/"off" disables
+//     the level bump). When > 1, raises 0-indexed PlayerRank to level-1 (resetting per-level
+//     PlayerRankExp to 0 and adding the matching WeaponLicense delta), unlocking Shops, Catalog,
+//     Lockers, Murch/Spyke, and Salmon Run at Level 4, and sets
+//     LobbyVersus.IsWatchedUnlockBankaraMatch = true when level >= 10. Never downgrades an
+//     existing higher-level save.
 func starterUnlockPolicy() (unlockPrivate bool, starterLevel int64) {
 	unlockPrivate = true
 	if raw := strings.ToLower(strings.TrimSpace(os.Getenv("NPLN_S3_UNLOCK_PRIVATE"))); raw != "" {
@@ -199,17 +201,74 @@ func starterUnlockPolicy() (unlockPrivate bool, starterLevel int64) {
 			unlockPrivate = false
 		}
 	}
-	starterLevel = 1
-	if raw := strings.TrimSpace(os.Getenv("NPLN_S3_STARTER_LEVEL")); raw != "" {
-		if n, err := strconv.ParseInt(raw, 10, 64); err == nil && n > 1 {
-			if n > 10 {
-				n = 10
+	starterLevel = 4
+	if raw := strings.ToLower(strings.TrimSpace(os.Getenv("NPLN_S3_STARTER_LEVEL"))); raw != "" {
+		switch raw {
+		case "0", "1", "false", "no", "off":
+			starterLevel = 1
+		default:
+			if n, err := strconv.ParseInt(raw, 10, 64); err == nil {
+				if n < 1 {
+					n = 1
+				} else if n > 10 {
+					n = 10
+				}
+				starterLevel = n
 			}
-			starterLevel = n
-			unlockPrivate = true
 		}
 	}
+	if starterLevel > 1 {
+		unlockPrivate = true
+	}
 	return unlockPrivate, starterLevel
+}
+
+// privateBattleXPAllowed reports whether server-side CloudSave persistence accepts reward
+// progression (XP, Cash, Weapon Licenses, Gear EXP, Catalog, Weapon Freshness) written by
+// VersusReward events whose MatchMode is 5 (Private Battle). Enabled by default via
+// NPLN_S3_PRIVATE_XP; setting "0"/"false"/"no"/"off" switches it off immediately server-side
+// even for clients still carrying the Private Battle XP ExeFS patch.
+func privateBattleXPAllowed() bool {
+	if raw := strings.ToLower(strings.TrimSpace(os.Getenv("NPLN_S3_PRIVATE_XP"))); raw != "" {
+		switch raw {
+		case "0", "false", "no", "off":
+			return false
+		}
+	}
+	return true
+}
+
+var privateBattleRewardKeys = map[string]bool{
+	"PlayerRank":         true,
+	"PlayerRankExp":      true,
+	"WeaponLicense":      true,
+	"Money":              true,
+	"HaveWeaponMap":      true,
+	"HaveGearHeadMap":    true,
+	"HaveGearClothesMap": true,
+	"HaveGearShoesMap":   true,
+	"Season":             true,
+}
+
+func filterWriteSaveData(req *toyohrpb.WriteSaveRecordRequest) *commonpb.MapValue {
+	in := req.GetSaveRecord().GetSaveData()
+	if in == nil || privateBattleXPAllowed() {
+		return in
+	}
+	if lastSeg(req.GetSaveEventType()) != "VersusReward" {
+		return in
+	}
+	if req.GetEventParam().GetFields()["MatchMode"].GetIntegerValue() != 5 {
+		return in
+	}
+	filtered := &commonpb.MapValue{Fields: make(map[string]*commonpb.Value, len(in.GetFields()))}
+	for k, v := range in.GetFields() {
+		if privateBattleRewardKeys[k] {
+			continue
+		}
+		filtered.Fields[k] = v
+	}
+	return filtered
 }
 
 func ensureLobbyVersusMap(rec *toyohrpb.SaveRecord) map[string]*commonpb.Value {
@@ -423,7 +482,7 @@ func (c *cloudSave) WriteSaveRecord(ctx context.Context, req *toyohrpb.WriteSave
 	if rec.SaveData == nil {
 		rec.SaveData = &commonpb.MapValue{}
 	}
-	mergeSave(rec.SaveData, req.GetSaveRecord().GetSaveData())
+	mergeSave(rec.SaveData, filterWriteSaveData(req))
 	ensureTag(uid, rec)
 	applyStarterUnlock(rec)
 	now := time.Now().UTC()
