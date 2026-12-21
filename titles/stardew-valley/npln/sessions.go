@@ -223,8 +223,9 @@ func (g *sessionServer) CreateGameSessionCreationTicket(ctx context.Context, req
 			room.MaxParticipantCount = rg.GetMaxParticipantCount()
 		}
 	}
-	if strings.HasPrefix(lastSeg(in.GetMatchmakingConfig()), "Friend") {
-		room.IsPublic = false // Wonder's FriendMatch rooms are friends-only (docs/provenance.md of Wonder)
+	cfgName := lastSeg(in.GetMatchmakingConfig())
+	if strings.HasPrefix(cfgName, "Friend") || strings.HasPrefix(cfgName, "privateMatchmaking") {
+		room.IsPublic = false // Wonder's FriendMatch and Dinkum's privateMatchmaking* rooms are non-public
 	}
 	// Keep the host's session properties EXACTLY as sent (only _Pia_SystemData). Measured via the
 	// client's own join filter (main FUN_07bb3d30 + criteria matcher at 0x76ecee4): the joiner
@@ -258,11 +259,7 @@ func (g *sessionServer) CreateGameSessionCreationTicket(ctx context.Context, req
 	// QueryGameSessions then returns as N copies). The host is member rank 1 (first added).
 	for gsid, mem := range g.members {
 		if _, pooled := g.pools[gsid]; !pooled && len(mem) > 0 && mem[0].GetUser() == hostUser {
-			delete(g.sessions, gsid)
-			delete(g.configs, gsid)
-			delete(g.versions, gsid)
-			delete(g.hosts, gsid)
-			delete(g.members, gsid)
+			g.deleteSessionLocked(gsid)
 			log.Printf("[MM] evict stale farm session=%s (host %s re-hosted)", redact.Tag(gsid), redact.Seg(hostUser))
 		}
 	}
@@ -363,13 +360,24 @@ func (g *sessionServer) CancelGameSessionCreationTicket(ctx context.Context, req
 	}
 	gsid := lastSeg(t.GetGameSession().GetName())
 	delete(g.tickets, id)
+	g.deleteSessionLocked(gsid)
+	log.Printf("[MM] Cancel ticket %s", redact.Seg(req.GetName()))
+	return &emptypb.Empty{}, nil
+}
+
+// deleteSessionLocked removes a session and any short aliases pointing to it. Caller holds g.mu.
+func (g *sessionServer) deleteSessionLocked(gsid string) {
 	delete(g.sessions, gsid)
 	delete(g.configs, gsid)
 	delete(g.versions, gsid)
 	delete(g.hosts, gsid)
 	delete(g.members, gsid)
-	log.Printf("[MM] Cancel ticket %s", redact.Seg(req.GetName()))
-	return &emptypb.Empty{}, nil
+	delete(g.pools, gsid)
+	for code, gs := range g.aliases {
+		if lastSeg(gs) == gsid {
+			delete(g.aliases, code)
+		}
+	}
 }
 
 // capacityFromConfig reads the lobby size a matchmaking config name implies: Peace Walker's
@@ -385,6 +393,9 @@ func capacityFromConfig(cfg string) int32 {
 	}
 	if strings.HasPrefix(name, "CourseMatch") {
 		return 4
+	}
+	if name == "privateMatchmakingMax2Test" {
+		return 2
 	}
 	// Splatoon 3 matchmaking configs (verified from v11.3.0 binary):
 	// private_match = 10 (8 players + 2 spectators); join_room_{2,4,8} = 2/4/8;
@@ -741,11 +752,7 @@ func (g *sessionServer) dropMember(gsid, user string) {
 	}
 	_, pooled := g.pools[gsid]
 	if !pooled && lastSeg(list[0].GetUser()) == lastSeg(user) {
-		delete(g.sessions, gsid)
-		delete(g.configs, gsid)
-		delete(g.versions, gsid)
-		delete(g.hosts, gsid)
-		delete(g.members, gsid)
+		g.deleteSessionLocked(gsid)
 		log.Printf("[MM] host %s left: farm %s closed", redact.Seg(user), redact.Tag(gsid))
 		return
 	}
@@ -760,12 +767,7 @@ func (g *sessionServer) dropMember(gsid, user string) {
 		s.CurrentParticipantCount = int32(len(kept))
 	}
 	if pooled && len(kept) == 0 { // a pool has no host: it closes with its last member
-		delete(g.sessions, gsid)
-		delete(g.configs, gsid)
-		delete(g.versions, gsid)
-		delete(g.hosts, gsid)
-		delete(g.members, gsid)
-		delete(g.pools, gsid)
+		g.deleteSessionLocked(gsid)
 		log.Printf("[MM] pool session %s emptied and closed", redact.Tag(gsid))
 		return
 	}
@@ -927,6 +929,10 @@ func (g *sessionServer) GetGameSessionShortAlias(ctx context.Context, req *mmpb.
 	code := strings.ToUpper(lastSeg(req.GetName())) // typed codes may come in any case
 	g.mu.Lock()
 	gs := g.aliases[code]
+	if gs != "" && g.sessions[lastSeg(gs)] == nil {
+		delete(g.aliases, code)
+		gs = ""
+	}
 	g.mu.Unlock()
 	if gs == "" {
 		return nil, status.Errorf(codes.NotFound, "alias %q not found", req.GetName())

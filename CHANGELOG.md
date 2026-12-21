@@ -15,6 +15,13 @@ of truth; this file is the readable summary.
 
 - **Ugcstore `ReadMask` / `UpdateMask` Document-level path fix** (`titles/splatoon-3/`, `titles/stardew-valley/`, openpak/prds#669): handle `google.protobuf.FieldMask` Document-level paths (`"fields"`, `"*"`, `"fields.*"`, `""`, and `"fields.<path>"` prefix) in `applyReadMask` / `masked` and `UpdateMask` instead of treating `"fields"` as a key inside `Document.fields`, fixing empty `fields={}` responses on Splatoon 3 `Ugcstore/GetDocument` calls (including `users/<uid>/orders/order` GesoTown Murch/Spyke pickups and `GameRecord` attribute reads).
 
+- **Dinkum v1.0.7.13 100% completion, instant friend presence, short-alias cleanup, and Rewards** (`titles/dinkum/`, `titles/stardew-valley/npln/`, openpak/prds#673):
+  - Audited Dinkum Switch v1.0.7.13 (`0100A5A020D5E000`, NPLN 1.43.3 + `QuicConnectionP2pPlugin` on `t-35b7d576-lp1`), confirming all online flows (Hosting, Room Code visits, Friend List discovery via `NsaFriendsPresenceClient` + `GetGameSessionShortAlias` + `BatchGetGameSessions`, and Friend Invites via `nn::friends`).
+  - Added immediate presence change broadcasting to shared `PresenceService/SubscribePresences` (eliminating up to 5 s polling lag when a friend starts or stops hosting) and preserved targeted `req.Presences` filtering across change pushes.
+  - Evicted stale `GameSessionShortAlias` entries whenever a session closes, cancels, or re-hosts, and rejected dead sessions in `GetGameSessionShortAlias` with `NotFound`.
+  - Handled Dinkum's `privateMatchmaking` (non-public, max 4) and `privateMatchmakingMax2Test` (non-public, max 2) matchmaking configs.
+  - Added Dinkum Rewards session tracking (`dinkum_islands_hosted`, `dinkum_full_island_party`, and `dinkum_islands_visited` keyed by host Switch BAAS ID) via `OnSessionTick` alongside `game_sessions.dinkum`.
+
 - **Splatoon 3 GesoTown SSO `switch_pid` resolution** (`titles/splatoon-3/`, openpak/prds#669): resolve `/internal/v1/s3/gesotown/{pid}` via `userDir.byBaas` and `nx-baas` `POST /internal/switch/identity {"baas_user_id":"<16-hex>"}` when `{pid}` is the decimal 16-hex `baas_user_id` emitted by OpenPak SSO / OpenSplat (instead of only `nx-baas`'s minted `18xxxxxxxx` PID), fixing disabled Murch/Spyke order buttons on `/splatoon3`.
 
 - **Splatoon 3 automatic Rewards gear delivery queue** (`titles/splatoon-3/`, openpak/prds#653):

@@ -92,6 +92,7 @@ func eraseUsers(_ context.Context, uids []string) (int, error) {
 		}
 		delete(live.attrs, u)
 	}
+	notifyPresenceWatchersLocked()
 	live.Unlock()
 
 	instances.Lock()

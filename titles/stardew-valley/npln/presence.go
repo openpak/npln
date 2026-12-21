@@ -45,8 +45,30 @@ var presenceHeartbeat = &friendspb.Heartbeat{
 // lobby ever makes that a contention point.
 var live = struct {
 	sync.Mutex
-	attrs map[string]map[string]*commonpb.Value
-}{attrs: map[string]map[string]*commonpb.Value{}}
+	attrs    map[string]map[string]*commonpb.Value
+	watchers map[chan struct{}]struct{}
+}{attrs: map[string]map[string]*commonpb.Value{}, watchers: map[chan struct{}]struct{}{}}
+
+func notifyPresenceWatchersLocked() {
+	for ch := range live.watchers {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func watchPresence() (chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	live.Lock()
+	live.watchers[ch] = struct{}{}
+	live.Unlock()
+	return ch, func() {
+		live.Lock()
+		delete(live.watchers, ch)
+		live.Unlock()
+	}
+}
 
 // publish merges an update: the client sends partial updates, so replacing the map wholesale
 // would drop attributes it set earlier and still considers current.
@@ -64,6 +86,7 @@ func publish(uid string, attrs map[string]*commonpb.Value) {
 	for k, v := range attrs {
 		cur[k] = v
 	}
+	notifyPresenceWatchersLocked()
 }
 
 func goOnline(uid string) {
@@ -74,13 +97,17 @@ func goOnline(uid string) {
 	defer live.Unlock()
 	if live.attrs[uid] == nil {
 		live.attrs[uid] = map[string]*commonpb.Value{}
+		notifyPresenceWatchersLocked()
 	}
 }
 
 func goOffline(uid string) {
 	live.Lock()
 	defer live.Unlock()
-	delete(live.attrs, uid)
+	if _, ok := live.attrs[uid]; ok {
+		delete(live.attrs, uid)
+		notifyPresenceWatchersLocked()
+	}
 }
 
 func stateOf(uid string) (friendspb.State, map[string]*commonpb.Value) {
@@ -234,22 +261,34 @@ func (p *presenceServer) SubscribePresences(req *friendspb.SubscribePresencesReq
 		return nil
 	}
 
-	presences := presencesFor(ctx)
-	// A targeted subscription gets only the presences it named: the whole list instead diverges
-	// the cursor the client keeps.
+	// Register the watcher BEFORE the initial snapshot so no change between presencesFor(ctx)
+	// and entering the event loop can be missed.
+	watchCh, unwatch := watchPresence()
+	defer unwatch()
+
+	var keep map[string]bool
 	if want := req.GetPresences(); len(want) > 0 {
-		keep := make(map[string]bool, len(want))
+		keep = make(map[string]bool, len(want))
 		for _, w := range want {
 			keep[w] = true
 		}
+	}
+	filterPresences := func(in []*friendspb.Presence) []*friendspb.Presence {
+		if len(keep) == 0 {
+			return in
+		}
 		var filtered []*friendspb.Presence
-		for _, pr := range presences {
+		for _, pr := range in {
 			if keep[pr.GetName()] {
 				filtered = append(filtered, pr)
 			}
 		}
-		presences = filtered
+		return filtered
 	}
+
+	// A targeted subscription gets only the presences it named: the whole list instead diverges
+	// the cursor the client keeps.
+	presences := filterPresences(presencesFor(ctx))
 	log.Printf("[Presence] SubscribePresences asked=%d -> %d presence(s)", len(req.GetPresences()), len(presences))
 
 	// An empty presences message is never sent: a fresh account goes from heartbeat to done.
@@ -277,8 +316,30 @@ func (p *presenceServer) SubscribePresences(req *friendspb.SubscribePresencesReq
 	for _, pr := range presences {
 		known[pr.GetName()] = fingerprint(pr)
 	}
-	// ponytail: changes are noticed on a 5 s poll; a friend going "host" shows within 5 s.
-	// Push from publish() if that lag ever matters.
+	pushChanges := func() bool {
+		all := filterPresences(presencesFor(ctx))
+		var changed []*friendspb.Presence
+		for _, pr := range all {
+			if f := fingerprint(pr); known[pr.GetName()] != f {
+				known[pr.GetName()] = f
+				changed = append(changed, pr)
+			}
+		}
+		if len(changed) == 0 {
+			return true
+		}
+		log.Printf("[Presence] %d change(s) across %d friend(s)", len(changed), len(all))
+		return send(&friendspb.SubscribePresencesResponse{
+			Response: &friendspb.SubscribePresencesResponse_Presences_{
+				Presences: &friendspb.SubscribePresencesResponse_Presences{
+					Presences: changed, ResumeToken: resumeToken(all),
+				},
+			},
+		})
+	}
+
+	// Presence updates wake immediately via watchCh; the 5 s ticker stays as a fallback to pick
+	// up friend-list additions/removals from nx-baas.
 	poll := time.NewTicker(5 * time.Second)
 	defer poll.Stop()
 	beat := time.NewTicker(presenceInterval)
@@ -291,26 +352,13 @@ func (p *presenceServer) SubscribePresences(req *friendspb.SubscribePresencesReq
 			if !heartbeat() {
 				return nil
 			}
-		case <-poll.C:
-			all := presencesFor(ctx)
-			var changed []*friendspb.Presence
-			for _, pr := range all {
-				if f := fingerprint(pr); known[pr.GetName()] != f {
-					known[pr.GetName()] = f
-					changed = append(changed, pr)
-				}
+		case <-watchCh:
+			if !pushChanges() {
+				return nil
 			}
-			if len(changed) > 0 {
-				log.Printf("[Presence] %d change(s) across %d friend(s)", len(changed), len(all))
-				if !send(&friendspb.SubscribePresencesResponse{
-					Response: &friendspb.SubscribePresencesResponse_Presences_{
-						Presences: &friendspb.SubscribePresencesResponse_Presences{
-							Presences: changed, ResumeToken: resumeToken(all),
-						},
-					},
-				}) {
-					return nil
-				}
+		case <-poll.C:
+			if !pushChanges() {
+				return nil
 			}
 		}
 	}
