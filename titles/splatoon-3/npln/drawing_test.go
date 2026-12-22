@@ -148,9 +148,18 @@ func TestPicturePostAndSideOrderBatches(t *testing.T) {
 	commit(me, codes.PermissionDenied, imp(root+pictureCollection+"bad"))
 	commit(me, codes.PermissionDenied, imp("tenants/other/documents/"+post))
 	commit(other, codes.PermissionDenied, update(post), imp(root+post))
-	commit(me, codes.NotFound, update(post), imp(root+post), unset("users/u-me/other"))
+	wantExists := true
+	missingUpdate := &ugcpb.WriteOperation{OperationType: &ugcpb.WriteOperation_UpdateDocument{UpdateDocument: &ugcpb.UpdateDocumentRequest{
+		Document:        &ugcpb.Document{Name: root + "users/u-me/other"},
+		CurrentDocument: &ugcpb.Precondition{ConditionType: &ugcpb.Precondition_Exists{Exists: wantExists}},
+	}}}
+	commit(me, codes.NotFound, update(post), imp(root+post), missingUpdate)
 	if len(u.docs) != 0 || len(u.uploads) != 1 {
 		t.Fatal("failed commit leaked owner or consumed grant")
+	}
+	commit(me, codes.PermissionDenied, unset(post))
+	if len(u.docs) != 0 {
+		t.Fatal("failed unset leaked picture owner")
 	}
 	commit(me, codes.OK, update("users/u-me/drawing"), update(post), imp(root+post))
 	if len(u.uploads) != 0 || strings.Contains(docKind(post), "01234567") {
@@ -163,6 +172,7 @@ func TestPicturePostAndSideOrderBatches(t *testing.T) {
 	grant("u-other")
 	commit(other, codes.PermissionDenied, imp(root+post))
 	commit(other, codes.PermissionDenied, update(post))
+	commit(other, codes.PermissionDenied, unset(post))
 	commit(other, codes.PermissionDenied, del)
 	commit(other, codes.PermissionDenied, &ugcpb.WriteOperation{OperationType: &ugcpb.WriteOperation_TransformDocument{TransformDocument: &ugcpb.TransformDocumentRequest{Name: root + post}}})
 	// A drawing on a shared path counts toward the same quota as private attachments.
@@ -177,8 +187,15 @@ func TestPicturePostAndSideOrderBatches(t *testing.T) {
 		}
 	}
 	commit(other, codes.PermissionDenied, unset(stats))
-	commit(me, codes.OK, update(stats), unset(stats), update(stats), update(stats), update(stats), update(stats))
-	commit(me, codes.NotFound, unset(stats+"Extra"))
+	commit(me, codes.OK, update(stats), unset(stats), update(stats), unset("users/u-me/sideOrder/results"), update(stats), update(stats))
+	commit(me, codes.OK, unset(stats+"Extra"))
+	if u.docs[stats+"Extra"] != nil || u.docs[attachmentPrefix+stats+"Extra"] != nil {
+		t.Fatal("standalone unset created phantom doc or attachment")
+	}
+	commit(me, codes.OK, unset(post))
+	if u.docs[attachmentPrefix+post] != nil {
+		t.Fatal("owner unset did not remove picture attachment")
+	}
 	u.eraseUsers(map[string]bool{"u-me": true})
 	if len(newUGCStore(u.file).docs) != 0 {
 		t.Fatal("erasure left picture data")

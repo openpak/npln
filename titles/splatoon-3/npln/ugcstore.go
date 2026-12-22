@@ -596,16 +596,20 @@ func (u *ugcStore) commitDocumentsLocked(ctx context.Context, uid string, req *u
 			work[path] = attachmentDoc(path, r.GetBody())
 			kinds = append(kinds, "set attachment")
 		case *ugcpb.WriteOperation_UnsetAttachment:
-			path, err := attachmentPath(uid, o.UnsetAttachment.GetParent(), nil)
+			path, err := attachmentPath(uid, o.UnsetAttachment.GetParent(), func(prefix, p string) bool {
+				return resolveTenant(strings.TrimSuffix(prefix, ugcDocsPart)) == Tenant && pictureOwner(get(pictureOwnerPrefix+p)) == uid
+			})
 			if err != nil {
-				logCommitReject(i, totalOps, "unset-attachment", o.UnsetAttachment.GetParent(), "bad-parent")
+				reason := "bad-parent"
+				if status.Code(err) == codes.PermissionDenied {
+					reason = "not-owner"
+				}
+				logCommitReject(i, totalOps, "unset-attachment", o.UnsetAttachment.GetParent(), reason)
 				return nil, false, err
 			}
-			// Side Order clears optional stats even on the first save.
-			if get(path) == nil && !o.UnsetAttachment.GetForce() && path != attachmentPrefix+"users/"+uid+"/sideOrder/stats" {
-				logCommitReject(i, totalOps, "unset-attachment", path, "missing-attachment")
-				return nil, false, notFound("Attachment", strings.TrimPrefix(path, attachmentPrefix))
-			}
+			// Clearing an absent attachment is idempotent (Splatoon 3 sends UnsetAttachment
+			// with force=false when registering Freshest Fits under users/<uid>/myCoordinates/*
+			// and saving Side Order stats/results on slots that have no attachment).
 			work[path] = nil
 			kinds = append(kinds, "unset attachment")
 		default:

@@ -120,10 +120,11 @@ live UGC document.
 ownership records, attachments, replay codes, votes, leaderboard scores, and global
 counter holder records.
 
-Clearing an absent attachment on the caller's own Side Order stats succeeds
-so the rest of the batch can commit. Other missing
-attachments rejected by `UnsetAttachment` (`force=false`) return Nintendo's
-`NError` not-found detail, and rejected `CommitDocuments` operations log the
+`UnsetAttachment` succeeds idempotently when no attachment is present on an
+authorized document (so Freshest Fits `users/<uid>/myCoordinates/*` registration
+and Side Order `stats`/`results` commits that clear optional attachments with
+`force=false` commit cleanly without creating phantom documents). Ownership and
+tenant checks still apply, and rejected `CommitDocuments` operations log the
 operation index, kind, user-redacted path, and rejection reason without payload
 values or user IDs alongside the structured `[ANOMALY] code=splat3_ugc_commit_rejected sev=warn audience=dev`
 marker for main log aggregation.

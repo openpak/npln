@@ -13,6 +13,8 @@ of truth; this file is the readable summary.
 
 ## Unreleased
 
+- **Splatoon 3 idempotent `UnsetAttachment` in `Ugcstore/CommitDocuments`** (`titles/splatoon-3/`, openpak/prds#749): make `WriteOperation_UnsetAttachment` succeed idempotently when no attachment is present on an authorized document (matching the shared NPLN UGC store), fixing `2321-1536` (`codes.NotFound`) when registering Freshest Fits outfits (`users/<uid>/myCoordinates/*`) and committing Side Order `users/<uid>/sideOrder/results` with `force=false`.
+
 - **Ugcstore `ReadMask` / `UpdateMask` Document-level path fix** (`titles/splatoon-3/`, `titles/stardew-valley/`, openpak/prds#669): handle `google.protobuf.FieldMask` Document-level paths (`"fields"`, `"*"`, `"fields.*"`, `""`, and `"fields.<path>"` prefix) in `applyReadMask` / `masked` and `UpdateMask` instead of treating `"fields"` as a key inside `Document.fields`, fixing empty `fields={}` responses on Splatoon 3 `Ugcstore/GetDocument` calls (including `users/<uid>/orders/order` GesoTown Murch/Spyke pickups and `GameRecord` attribute reads).
 
 - **Dinkum v1.0.7.13 100% completion, instant friend presence, short-alias cleanup, and Rewards** (`titles/dinkum/`, `titles/stardew-valley/npln/`, openpak/prds#673):

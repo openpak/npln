@@ -130,4 +130,7 @@ incompatible updates (e.g. v11.3.0 vs v12.0.1). The Referee assigns Co-op rooms 
 Splatoon 3 serves `Ugcstore/IssueAttachmentUri` and `BulkIssueAttachmentUri`
 with five-minute capability URLs (`/_openpak/s3/dl/<64 hex>`) relayed over
 `nx-share` v0.1.6+ to the Splatoon 3 health listener for plaza drawings, locker
-photos, and battle replay payloads (up to 256 KiB).
+photos, and battle replay payloads (up to 256 KiB). `UnsetAttachment` succeeds
+idempotently when no attachment is present on an authorized document (matching
+the shared NPLN store so Freshest Fits `users/<uid>/myCoordinates/*` and Side
+Order `stats`/`results` commits with `force=false` commit cleanly).

@@ -137,13 +137,15 @@ func TestInitializeTurfWar(t *testing.T) {
 	}
 }
 
-// Synthetic 6-operation CommitDocuments fixtures for prds#366: verify both NotFound paths
-// (existence precondition and UnsetAttachment with force=false) emit Nintendo NError details,
-// roll back all staged operations atomically, and log redacted diagnostics without leaking uid.
+// Synthetic CommitDocuments fixtures for prds#366 and prds#749: verify precondition NotFound
+// emits Nintendo NError details with atomic rollback and redacted diagnostics, while
+// UnsetAttachment(force=false) on absent attachments (Freshest Fits myCoordinates/* and Side
+// Order stats/results) succeeds idempotently while preserving ownership enforcement.
 func TestUgcCommitSixOpNotFoundDiagnostics(t *testing.T) {
 	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
 	u := newUGCStore(t.TempDir() + "/ugc.pb")
 	me := bearerCtx(1, "u-secretplayer")
+	other := bearerCtx(2, "u-otherplayer")
 	doc := func(rel string) string { return "tenants/current/documents/" + rel }
 	upd := func(rel string, exists *bool) *ugcpb.WriteOperation {
 		r := &ugcpb.UpdateDocumentRequest{Document: &ugcpb.Document{Name: doc(rel), Fields: &commonpb.MapValue{Fields: map[string]*commonpb.Value{"v": iv(1)}}}}
@@ -196,34 +198,6 @@ func TestUgcCommitSixOpNotFoundDiagnostics(t *testing.T) {
 	if !strings.Contains(logs, "op=5/6 kind=update path=services/GameRecord/users/<user>/PointCardTotal/Data reason=exists=true") {
 		t.Fatalf("unexpected precondition reject log: %q", logs)
 	}
-	if strings.Contains(logs, "u-secretplayer") {
-		t.Fatalf("raw uid leaked in log: %q", logs)
-	}
-
-	// 2) 6-op batch failing on op 6/6 UnsetAttachment (force=false) on missing attachment.
-	unsetOps := []*ugcpb.WriteOperation{
-		upd("services/GameRecord/users/u-secretplayer/VsUserAttribute/Data", nil),
-		upd("services/GameRecord/users/u-secretplayer/CoopUserAttribute/Data", nil),
-		upd("services/Hammer/users/u-secretplayer/UserAttribute/Data", nil),
-		upd("services/Canola/users/u-secretplayer/Locker/1", nil),
-		upd("services/Canola/users/u-secretplayer/Posts/1", nil),
-		{OperationType: &ugcpb.WriteOperation_UnsetAttachment{UnsetAttachment: &ugcpb.UnsetAttachmentRequest{
-			Parent: doc("services/Canola/users/u-secretplayer/Posts/1"),
-			Force:  false,
-		}}},
-	}
-	logs = captureLogs(func() {
-		_, err = u.CommitDocuments(me, &ugcpb.CommitDocumentsRequest{WriteOperations: unsetOps})
-	})
-	if status.Code(err) != codes.NotFound || !hasNErrorDetail(err) {
-		t.Fatalf("unset-attachment NotFound: err=%v hasNError=%v", err, hasNErrorDetail(err))
-	}
-	if len(u.docs) != 0 {
-		t.Fatalf("expected atomic rollback on unset-attachment miss, got %d docs", len(u.docs))
-	}
-	if !strings.Contains(logs, "op=6/6 kind=unset-attachment path=services/Canola/users/<user>/Posts/1 reason=missing-attachment") {
-		t.Fatalf("unexpected unset-attachment reject log: %q", logs)
-	}
 	if !strings.Contains(logs, "[ANOMALY] code=splat3_ugc_commit_rejected sev=warn audience=dev") {
 		t.Fatalf("missing structured anomaly line in log: %q", logs)
 	}
@@ -231,16 +205,78 @@ func TestUgcCommitSixOpNotFoundDiagnostics(t *testing.T) {
 		t.Fatalf("raw uid leaked in log: %q", logs)
 	}
 
-	// 3) Same 6-op batch with force=true succeeds and persists atomically.
-	unsetOps[5].GetUnsetAttachment().Force = true
-	if _, err = u.CommitDocuments(me, &ugcpb.CommitDocumentsRequest{WriteOperations: unsetOps}); err != nil {
-		t.Fatalf("force=true 6-op commit failed: %v", err)
+	// 2) Splatoon 3 Freshest Fits (Equip -> Outfits -> Register Current Outfit):
+	// 2-op batch UpdateDocument + UnsetAttachment(force=false) on users/<uid>/myCoordinates/1.
+	outfitRel := "users/u-secretplayer/myCoordinates/1"
+	outfitOps := []*ugcpb.WriteOperation{
+		upd(outfitRel, nil),
+		{OperationType: &ugcpb.WriteOperation_UnsetAttachment{UnsetAttachment: &ugcpb.UnsetAttachmentRequest{
+			Parent: doc(outfitRel),
+			Force:  false,
+		}}},
 	}
-	if got := len(newUGCStore(u.file).docs); got != 5 {
-		t.Fatalf("reloaded docs = %d, want 5", got)
+	if resp, err := u.CommitDocuments(me, &ugcpb.CommitDocumentsRequest{WriteOperations: outfitOps}); err != nil || len(resp.GetWriteResults()) != 2 {
+		t.Fatalf("myCoordinates/1 2-op commit failed: resp=%v err=%v", resp, err)
+	}
+	reloaded := newUGCStore(u.file)
+	if reloaded.docs[outfitRel] == nil || reloaded.docs[attachmentPrefix+outfitRel] != nil {
+		t.Fatalf("expected persisted outfit doc without attachment, got doc=%v att=%v", reloaded.docs[outfitRel], reloaded.docs[attachmentPrefix+outfitRel])
+	}
+	// Querying users/<uid> collection myCoordinates returns the saved outfit.
+	qDocs, _ := evalStructuredQuery(&ugcpb.StructuredQuery{
+		From: []*ugcpb.StructuredQuery_CollectionSelector{{CollectionId: "myCoordinates"}},
+	}, "users/u-secretplayer", []queryDoc{{
+		path:   outfitRel,
+		fields: reloaded.docs[outfitRel].GetFields(),
+		doc:    named(reloaded.docs[outfitRel], Tenant+ugcDocsPart, outfitRel),
+	}}, ugcMaxQueryResults)
+	if len(qDocs) != 1 || qDocs[0].GetName() != Tenant+ugcDocsPart+outfitRel {
+		t.Fatalf("myCoordinates RunQuery mismatch: %v", qDocs)
 	}
 
-	// 4) 6-op batch with SetAttachment + UpdateDocument + TransformDocument persists attachment + docs.
+	// 3) Ownership rejection on another player's UnsetAttachment logs redacted diagnostics without leaking uid.
+	logs = captureLogs(func() {
+		_, err = u.CommitDocuments(other, &ugcpb.CommitDocumentsRequest{WriteOperations: []*ugcpb.WriteOperation{
+			{OperationType: &ugcpb.WriteOperation_UnsetAttachment{UnsetAttachment: &ugcpb.UnsetAttachmentRequest{
+				Parent: doc(outfitRel),
+				Force:  false,
+			}}},
+		}})
+	})
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("other unset-attachment: got %v, want PermissionDenied", err)
+	}
+	if !strings.Contains(logs, "op=1/1 kind=unset-attachment path=users/<user>/myCoordinates/1 reason=not-owner") {
+		t.Fatalf("unexpected unset-attachment ownership reject log: %q", logs)
+	}
+	if !strings.Contains(logs, "[ANOMALY] code=splat3_ugc_commit_rejected sev=warn audience=dev") {
+		t.Fatalf("missing structured anomaly line in log: %q", logs)
+	}
+	if strings.Contains(logs, "u-secretplayer") || strings.Contains(logs, "u-otherplayer") {
+		t.Fatalf("raw uid leaked in log: %q", logs)
+	}
+
+	// 4) 6-op batch with UnsetAttachment(force=false) on missing attachments (e.g. Side Order results) succeeds and persists atomically.
+	unsetOps := []*ugcpb.WriteOperation{
+		upd("services/GameRecord/users/u-secretplayer/VsUserAttribute/Data", nil),
+		upd("services/GameRecord/users/u-secretplayer/CoopUserAttribute/Data", nil),
+		upd("services/Hammer/users/u-secretplayer/UserAttribute/Data", nil),
+		{OperationType: &ugcpb.WriteOperation_UnsetAttachment{UnsetAttachment: &ugcpb.UnsetAttachmentRequest{
+			Parent: doc("users/u-secretplayer/sideOrder/results"),
+			Force:  false,
+		}}},
+		upd("services/Canola/users/u-secretplayer/Locker/1", nil),
+		upd("services/Canola/users/u-secretplayer/Posts/1", nil),
+	}
+	if _, err = u.CommitDocuments(me, &ugcpb.CommitDocumentsRequest{WriteOperations: unsetOps}); err != nil {
+		t.Fatalf("force=false 6-op commit with missing attachment failed: %v", err)
+	}
+	if got := len(newUGCStore(u.file).docs); got != 6 {
+		t.Fatalf("reloaded docs = %d, want 6", got)
+	}
+
+	// 5) 6-op batch with SetAttachment + UpdateDocument + TransformDocument persists attachment + docs,
+	// and a subsequent UnsetAttachment(force=false) clears the stored attachment.
 	setOps := []*ugcpb.WriteOperation{
 		upd("services/Canola/users/u-secretplayer/Posts/1", &wantExists),
 		{OperationType: &ugcpb.WriteOperation_SetAttachment{SetAttachment: &ugcpb.SetAttachmentRequest{
@@ -258,11 +294,22 @@ func TestUgcCommitSixOpNotFoundDiagnostics(t *testing.T) {
 	if _, err = u.CommitDocuments(me, &ugcpb.CommitDocumentsRequest{WriteOperations: setOps}); err != nil {
 		t.Fatalf("6-op SetAttachment+Transform commit failed: %v", err)
 	}
-	reloaded := newUGCStore(u.file)
+	reloaded = newUGCStore(u.file)
 	if got := string(reloaded.docs[attachmentPrefix+"services/Canola/users/u-secretplayer/Posts/1"].GetFields().GetFields()["body"].GetBytesValue()); got != "ink-bytes" {
 		t.Fatalf("reloaded attachment = %q, want ink-bytes", got)
 	}
 	if got := reloaded.docs["services/GameRecord/users/u-secretplayer/CoopUserAttribute/Data"].GetFields().GetFields()["v"].GetIntegerValue(); got != 3 {
 		t.Fatalf("reloaded transformed v = %d, want 3", got)
+	}
+	if _, err = u.CommitDocuments(me, &ugcpb.CommitDocumentsRequest{WriteOperations: []*ugcpb.WriteOperation{
+		{OperationType: &ugcpb.WriteOperation_UnsetAttachment{UnsetAttachment: &ugcpb.UnsetAttachmentRequest{
+			Parent: doc("services/Canola/users/u-secretplayer/Posts/1"),
+			Force:  false,
+		}}},
+	}}); err != nil {
+		t.Fatalf("clearing existing attachment failed: %v", err)
+	}
+	if newUGCStore(u.file).docs[attachmentPrefix+"services/Canola/users/u-secretplayer/Posts/1"] != nil {
+		t.Fatal("existing attachment was not cleared")
 	}
 }
