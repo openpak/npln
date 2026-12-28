@@ -2,6 +2,7 @@ package npln
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -807,3 +808,424 @@ func TestBlockingUsersAndPlazaFilter(t *testing.T) {
 		t.Fatalf("blocked post not filtered: docs=%v err=%v", sel.GetDocuments(), err)
 	}
 }
+
+func TestLockerSetAttachmentAndSelfExclusion(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("NPLN_JWT_KEY", dir+"/jwt.pem")
+	t.Setenv("NPLN_ROTATION", dir+"/rotation.json")
+
+	ugc := newUGCStore(dir + "/ugc.pb")
+	idx := newPlazaIndex(ugc)
+	lk := &locker{idx: idx}
+
+	alice := bearerCtx(301, "u-alice")
+	bob := bearerCtx(302, "u-bob")
+
+	lockerDoc := Tenant + ugcDocsPart + lockerCollection + "aaaaaaaa-bbbb-cccc-dddd-111111111111"
+	photoDoc := Tenant + ugcDocsPart + lockerPhotoCollection + "aaaaaaaa-bbbb-cccc-dddd-222222222222"
+
+	// Inline SetAttachment on a UUID-keyed locker post succeeds for its creator.
+	if _, err := ugc.CommitDocuments(alice, &ugcpb.CommitDocumentsRequest{
+		WriteOperations: []*ugcpb.WriteOperation{
+			{OperationType: &ugcpb.WriteOperation_UpdateDocument{UpdateDocument: &ugcpb.UpdateDocumentRequest{
+				Document: &ugcpb.Document{
+					Name:   lockerDoc,
+					Fields: &commonpb.MapValue{Fields: map[string]*commonpb.Value{"IkasuNum": iv(0)}},
+				},
+			}}},
+			{OperationType: &ugcpb.WriteOperation_SetAttachment{SetAttachment: &ugcpb.SetAttachmentRequest{
+				Parent: lockerDoc,
+				Body:   []byte("locker-layout-bytes"),
+			}}},
+			{OperationType: &ugcpb.WriteOperation_UpdateDocument{UpdateDocument: &ugcpb.UpdateDocumentRequest{
+				Document: &ugcpb.Document{
+					Name:   photoDoc,
+					Fields: &commonpb.MapValue{Fields: map[string]*commonpb.Value{"kind": sv("photo")}},
+				},
+			}}},
+			{OperationType: &ugcpb.WriteOperation_SetAttachment{SetAttachment: &ugcpb.SetAttachmentRequest{
+				Parent: photoDoc,
+				Body:   []byte("locker-photo-bytes"),
+			}}},
+		},
+	}); err != nil {
+		t.Fatalf("creator SetAttachment on lockerPosts/photoPosts failed: %v", err)
+	}
+
+	// A different player cannot overwrite the attachment of Alice's locker post.
+	if _, err := ugc.CommitDocuments(bob, &ugcpb.CommitDocumentsRequest{
+		WriteOperations: []*ugcpb.WriteOperation{
+			{OperationType: &ugcpb.WriteOperation_SetAttachment{SetAttachment: &ugcpb.SetAttachmentRequest{
+				Parent: lockerDoc,
+				Body:   []byte("hijack"),
+			}}},
+		},
+	}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("non-owner SetAttachment err=%v, want PermissionDenied", err)
+	}
+
+	if _, err := lk.RegisterDocument(alice, &toyohrpb.LockerRegisterDocumentRequest{Name: lockerDoc}); err != nil {
+		t.Fatalf("RegisterDocument locker: %v", err)
+	}
+	if _, err := lk.RegisterDocument(alice, &toyohrpb.LockerRegisterDocumentRequest{Name: photoDoc}); err != nil {
+		t.Fatalf("RegisterDocument photo: %v", err)
+	}
+
+	// In Normal3, Alice gets her own locker in slot 0 (and empty slots 1..31); Bob gets empty slot 0 and Alice in slot 16.
+	aliceSel, err := lk.SelectDocuments(alice, &toyohrpb.SelectDocumentsRequest{Type: "Normal3"})
+	if err != nil || len(aliceSel.GetDocuments()) != 32 {
+		t.Fatalf("Normal3 alice len=%d err=%v, want 32", len(aliceSel.GetDocuments()), err)
+	}
+	if aliceSel.GetDocuments()[0].GetName() != lockerDoc {
+		t.Fatalf("Normal3 alice slot 0=%q, want %q", aliceSel.GetDocuments()[0].GetName(), lockerDoc)
+	}
+	for i := 1; i < 32; i++ {
+		if aliceSel.GetDocuments()[i].GetName() != "" {
+			t.Fatalf("Normal3 alice slot %d=%q, want empty", i, aliceSel.GetDocuments()[i].GetName())
+		}
+	}
+	bobSel, err := lk.SelectDocuments(bob, &toyohrpb.SelectDocumentsRequest{Type: "Normal3"})
+	if err != nil || len(bobSel.GetDocuments()) != 32 {
+		t.Fatalf("Normal3 bob len=%d err=%v, want 32", len(bobSel.GetDocuments()), err)
+	}
+	if bobSel.GetDocuments()[0].GetName() != "" || bobSel.GetDocuments()[16].GetName() != lockerDoc {
+		t.Fatalf("Normal3 bob slot0=%q slot16=%q, want empty and %q", bobSel.GetDocuments()[0].GetName(), bobSel.GetDocuments()[16].GetName(), lockerDoc)
+	}
+	alicePhotoSel, err := lk.SelectDocuments(alice, &toyohrpb.SelectDocumentsRequest{Type: "photoPosts"})
+	if err != nil || len(alicePhotoSel.GetDocuments()) != 0 {
+		t.Fatalf("caller received own locker photo: docs=%v err=%v", alicePhotoSel.GetDocuments(), err)
+	}
+	bobPhotoSel, err := lk.SelectDocuments(bob, &toyohrpb.SelectDocumentsRequest{Type: "photoPosts"})
+	if err != nil || len(bobPhotoSel.GetDocuments()) != 1 || bobPhotoSel.GetDocuments()[0].GetName() != photoDoc {
+		t.Fatalf("other player did not receive Alice's locker photo: docs=%v err=%v", bobPhotoSel.GetDocuments(), err)
+	}
+}
+
+func TestSplatoon3LockersProtocolSpec(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("NPLN_JWT_KEY", dir+"/jwt.pem")
+	t.Setenv("NPLN_ROTATION", dir+"/rotation.json")
+
+	ugc := newUGCStore(dir + "/ugc.pb")
+	idx := newPlazaIndex(ugc)
+	lk := &locker{idx: idx}
+
+	mkUID := func(i int) string { return fmt.Sprintf("u-player%03d", i) }
+	mkUUID := func(a, b int) string { return fmt.Sprintf("%08x-1111-4222-8333-%012x", a, b) }
+	arrVal := func(ss ...string) *commonpb.Value {
+		vals := make([]*commonpb.Value, len(ss))
+		for i, s := range ss {
+			vals[i] = sv(s)
+		}
+		return &commonpb.Value{ValueType: &commonpb.Value_ArrayValue{ArrayValue: &commonpb.ArrayValue{Values: vals}}}
+	}
+	commitLocker := func(ctx context.Context, tenantPrefix, uuid, tag string) (*ugcpb.CommitDocumentsResponse, error) {
+		docName := tenantPrefix + ugcDocsPart + lockerCollection + uuid
+		return ugc.CommitDocuments(ctx, &ugcpb.CommitDocumentsRequest{
+			WriteOperations: []*ugcpb.WriteOperation{
+				{OperationType: &ugcpb.WriteOperation_UpdateDocument{UpdateDocument: &ugcpb.UpdateDocumentRequest{
+					Document: &ugcpb.Document{
+						Name: docName,
+						Fields: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+							"UID": sv("u-spoofed"),
+							"Locker": {ValueType: &commonpb.Value_MapValue{MapValue: &commonpb.MapValue{
+								Fields: map[string]*commonpb.Value{
+									"AppVersion": sv("11.3.0"),
+									"FestRegion": sv("US"),
+									"Tag":        sv(tag),
+								},
+							}}},
+						}},
+					},
+				}}},
+				{OperationType: &ugcpb.WriteOperation_TransformDocument{TransformDocument: &ugcpb.TransformDocumentRequest{
+					Name: docName,
+					FieldTransforms: []*ugcpb.FieldTransform{{
+						FieldPath:     "CreateTime",
+						TransformType: &ugcpb.FieldTransform_SetServerValue{SetServerValue: ugcpb.ServerValueType_REQUEST_TIME},
+					}},
+				}}},
+			},
+		})
+	}
+
+	aliceUID := mkUID(0)
+	alice := bearerCtx(1000, aliceUID)
+	bobUID := mkUID(1)
+	bob := bearerCtx(1001, bobUID)
+
+	// 1. Malformed locker path rejected with InvalidArgument.
+	if _, err := ugc.CommitDocuments(alice, &ugcpb.CommitDocumentsRequest{
+		WriteOperations: []*ugcpb.WriteOperation{{OperationType: &ugcpb.WriteOperation_UpdateDocument{UpdateDocument: &ugcpb.UpdateDocumentRequest{
+			Document: &ugcpb.Document{Name: "tenants/current/documents/" + lockerCollection + "not-a-uuid"},
+		}}}},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("malformed locker path err=%v, want InvalidArgument", err)
+	}
+
+	// 2. Commit draft via tenants/current: stamps UID, __report_npln_user_id, CreateTime, stays unpublished.
+	aliceUUID1 := mkUUID(0, 1)
+	resp, err := commitLocker(alice, "tenants/current", aliceUUID1, "draft1")
+	if err != nil || len(resp.GetWriteResults()) != 2 || resp.GetCommitTime() == nil {
+		t.Fatalf("CommitDocuments locker: resp=%v err=%v", resp, err)
+	}
+	if len(resp.GetWriteResults()[1].GetTransformResults()) != 1 || resp.GetWriteResults()[1].GetTransformResults()[0].GetTimestampValue() == nil {
+		t.Fatalf("TransformDocument CreateTime result missing: %v", resp.GetWriteResults()[1])
+	}
+	stored := ugc.docs[lockerCollection+aliceUUID1]
+	if stored == nil {
+		t.Fatal("locker draft missing from store")
+	}
+	sf := stored.GetFields().GetFields()
+	if sf["UID"].GetStringValue() != aliceUID || sf["__report_npln_user_id"].GetStringValue() != aliceUID || sf["CreateTime"].GetTimestampValue() == nil {
+		t.Fatalf("stamped fields wrong: UID=%q report=%q createTime=%v", sf["UID"].GetStringValue(), sf["__report_npln_user_id"].GetStringValue(), sf["CreateTime"])
+	}
+
+	// Non-owner cannot overwrite or register Alice's locker.
+	if _, err := commitLocker(bob, "tenants/current", aliceUUID1, "hijack"); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("non-owner overwrite err=%v, want PermissionDenied", err)
+	}
+	if _, err := lk.RegisterDocument(bob, &toyohrpb.LockerRegisterDocumentRequest{Name: "tenants/current/documents/" + lockerCollection + aliceUUID1}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("non-owner RegisterDocument err=%v, want PermissionDenied", err)
+	}
+	if _, err := lk.RegisterDocument(alice, &toyohrpb.LockerRegisterDocumentRequest{Name: "tenants/current/documents/" + lockerCollection + mkUUID(99, 99)}); status.Code(err) != codes.NotFound {
+		t.Fatalf("missing RegisterDocument err=%v, want NotFound", err)
+	}
+
+	// Unpublished draft must NOT appear in SelectDocuments.
+	preSel, err := lk.SelectDocuments(bob, &toyohrpb.SelectDocumentsRequest{Tenant: "tenants/current", Type: "Normal3"})
+	if err != nil || len(preSel.GetDocuments()) != 32 {
+		t.Fatalf("pre-publish Normal3 len=%d err=%v", len(preSel.GetDocuments()), err)
+	}
+	for i, d := range preSel.GetDocuments() {
+		if d.GetName() != "" {
+			t.Fatalf("unpublished draft leaked at slot %d: %q", i, d.GetName())
+		}
+	}
+
+	// GetDocument and BulkGetDocuments resolve tenants/current to concrete tenant name.
+	bulkStream := &fakeBulkGetStream{ctx: alice}
+	if err := ugc.BulkGetDocuments(&ugcpb.BulkGetDocumentsRequest{Names: []string{"tenants/current/documents/" + lockerCollection + aliceUUID1}}, bulkStream); err != nil {
+		t.Fatalf("BulkGetDocuments: %v", err)
+	}
+	wantConcrete := Tenant + ugcDocsPart + lockerCollection + aliceUUID1
+	if len(bulkStream.out) != 1 || bulkStream.out[0].GetFound().GetName() != wantConcrete {
+		t.Fatalf("BulkGetDocuments name=%q, want %q", bulkStream.out[0].GetFound().GetName(), wantConcrete)
+	}
+	getStream := &fakeGetDocStream{ctx: alice, req: &ugcpb.GetDocumentRequest{Name: "tenants/current/documents/" + lockerCollection + aliceUUID1}}
+	if err := ugc.getDocument(nil, getStream); err != nil {
+		t.Fatalf("getDocument: %v", err)
+	}
+	if getStream.got == nil || getStream.got.GetName() != wantConcrete {
+		t.Fatalf("getDocument name=%q, want %q", getStream.got.GetName(), wantConcrete)
+	}
+
+	// 3. Publish Alice's v1, then publish Alice's v2 (newer) and commit an unpublished v3 draft.
+	oldUpdate := stored.GetUpdateTime().AsTime()
+	time.Sleep(2 * time.Millisecond)
+	if _, err := lk.RegisterDocument(alice, &toyohrpb.LockerRegisterDocumentRequest{Name: "tenants/current/documents/" + lockerCollection + aliceUUID1}); err != nil {
+		t.Fatalf("RegisterDocument alice v1: %v", err)
+	}
+	if !ugc.docs[lockerCollection+aliceUUID1].GetUpdateTime().AsTime().After(oldUpdate) {
+		t.Fatal("RegisterDocument did not refresh document update_time")
+	}
+
+	time.Sleep(2 * time.Millisecond)
+	aliceUUID2 := mkUUID(0, 2)
+	if _, err := commitLocker(alice, "tenants/current", aliceUUID2, "v2-published"); err != nil {
+		t.Fatalf("commit alice v2: %v", err)
+	}
+	if _, err := lk.RegisterDocument(alice, &toyohrpb.LockerRegisterDocumentRequest{Name: "tenants/current/documents/" + lockerCollection + aliceUUID2}); err != nil {
+		t.Fatalf("register alice v2: %v", err)
+	}
+	aliceUUID3 := mkUUID(0, 3)
+	if _, err := commitLocker(alice, "tenants/current", aliceUUID3, "v3-unpublished"); err != nil {
+		t.Fatalf("commit alice v3 draft: %v", err)
+	}
+
+	// 4. Publish 40 other players' lockers so all Normal3 groups (0, 2, 1, 3) and default (31) are exercised.
+	otherDocName := map[string]string{}
+	for i := 1; i <= 40; i++ {
+		uid := mkUID(i)
+		ctx := bearerCtx(uint64(1000+i), uid)
+		uuid := mkUUID(i, 1)
+		if _, err := commitLocker(ctx, "tenants/current", uuid, fmt.Sprintf("p%d", i)); err != nil {
+			t.Fatalf("commit p%d: %v", i, err)
+		}
+		if _, err := lk.RegisterDocument(ctx, &toyohrpb.LockerRegisterDocumentRequest{Name: "tenants/current/documents/" + lockerCollection + uuid}); err != nil {
+			t.Fatalf("register p%d: %v", i, err)
+		}
+		// Give deterministic strictly increasing timestamps so ordering is exact without sleeping 40 times.
+		ts := time.Date(2026, 12, 28, 12, 0, i, 0, time.UTC)
+		idx.mu.Lock()
+		idx.items[lockerCollection+uuid].UpdatedAt = ts
+		idx.mu.Unlock()
+		ugc.mu.Lock()
+		ugc.docs[lockerCollection+uuid].UpdateTime = timestamppb.New(ts)
+		ugc.mu.Unlock()
+		otherDocName[uid] = Tenant + ugcDocsPart + lockerCollection + uuid
+	}
+
+	// Normal3 with npln-tenant-id=current and overlapping UIDs across params["UIDs"], params["UIDsInOrder"], and caller.
+	aliceCurrentMD := metadata.NewIncomingContext(alice, metadata.Join(
+		func() metadata.MD { md, _ := metadata.FromIncomingContext(alice); return md }(),
+		metadata.Pairs("npln-tenant-id", "current"),
+	))
+	normal3, err := lk.SelectDocuments(aliceCurrentMD, &toyohrpb.SelectDocumentsRequest{
+		Tenant: "tenants/current",
+		Type:   "Normal3",
+		Params: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			// Include caller (must stay in slot 0 only), missing UID, and 3 valid UIDs -> slots 1..3 populated, slot 4 empty.
+			"UIDs": arrVal(aliceUID, mkUID(2), "u-nonexistent", mkUID(5), mkUID(7)),
+			// Include duplicate from Group 0 (mkUID(2)) and 5 fresh UIDs -> slots 5..9 populated, slots 10..15 empty.
+			"UIDsInOrder": arrVal(mkUID(2), aliceUID, mkUID(10), mkUID(11), mkUID(12), mkUID(13), mkUID(14)),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("Normal3: %v", err)
+	}
+	docs := normal3.GetDocuments()
+	if len(docs) != 32 {
+		t.Fatalf("Normal3 len=%d, want 32", len(docs))
+	}
+	// Slot 0: Alice's newest PUBLISHED locker (v2, NOT v1 and NOT unpublished v3).
+	wantAliceV2 := Tenant + ugcDocsPart + lockerCollection + aliceUUID2
+	if docs[0].GetName() != wantAliceV2 {
+		t.Fatalf("slot 0 = %q, want %q", docs[0].GetName(), wantAliceV2)
+	}
+	// Group 0 (slots 1..4): p2, p5, p7, empty.
+	if docs[1].GetName() != otherDocName[mkUID(2)] || docs[2].GetName() != otherDocName[mkUID(5)] || docs[3].GetName() != otherDocName[mkUID(7)] || docs[4].GetName() != "" {
+		t.Fatalf("Group 0 mismatch: %q, %q, %q, %q", docs[1].GetName(), docs[2].GetName(), docs[3].GetName(), docs[4].GetName())
+	}
+	// Group 2 (slots 5..15): p10..p14 in slots 5..9, empty in 10..15.
+	for j, pid := range []int{10, 11, 12, 13, 14} {
+		if docs[5+j].GetName() != otherDocName[mkUID(pid)] {
+			t.Fatalf("slot %d = %q, want %q", 5+j, docs[5+j].GetName(), otherDocName[mkUID(pid)])
+		}
+	}
+	for slot := 10; slot <= 15; slot++ {
+		if docs[slot].GetName() != "" {
+			t.Fatalf("slot %d = %q, want empty", slot, docs[slot].GetName())
+		}
+	}
+	// Groups 1 & 3 (slots 16..31): 16 remaining newest players (p40 down to p25).
+	for j := 0; j < 16; j++ {
+		want := otherDocName[mkUID(40-j)]
+		if docs[16+j].GetName() != want {
+			t.Fatalf("slot %d = %q, want %q", 16+j, docs[16+j].GetName(), want)
+		}
+	}
+	// Verify zero duplicate owners and concrete tenant prefix on every non-empty slot.
+	seenOwners := map[string]int{}
+	for i, d := range docs {
+		if d.GetName() == "" {
+			continue
+		}
+		if !strings.HasPrefix(d.GetName(), Tenant+ugcDocsPart) {
+			t.Fatalf("slot %d non-concrete tenant name: %q", i, d.GetName())
+		}
+		owner := d.GetFields().GetFields()["UID"].GetStringValue()
+		if prev, dup := seenOwners[owner]; dup {
+			t.Fatalf("duplicate owner %q at slots %d and %d", owner, prev, i)
+		}
+		seenOwners[owner] = i
+	}
+
+	// 5. Legacy UIDsInOrder returns matching published lockers in order, omitting missing.
+	inOrder, err := lk.SelectDocuments(alice, &toyohrpb.SelectDocumentsRequest{
+		Tenant: "tenants/current",
+		Type:   "UIDsInOrder",
+		Params: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"UIDs": arrVal(mkUID(15), "u-missing", mkUID(3), mkUID(15), mkUID(20)),
+		}},
+	})
+	if err != nil || len(inOrder.GetDocuments()) != 3 {
+		t.Fatalf("UIDsInOrder len=%d err=%v, want 3", len(inOrder.GetDocuments()), err)
+	}
+	if inOrder.GetDocuments()[0].GetName() != otherDocName[mkUID(15)] ||
+		inOrder.GetDocuments()[1].GetName() != otherDocName[mkUID(3)] ||
+		inOrder.GetDocuments()[2].GetName() != otherDocName[mkUID(20)] {
+		t.Fatalf("UIDsInOrder order mismatch: %v", inOrder.GetDocuments())
+	}
+
+	// 6. Default type returns up to 31 newest published lockers (excluding caller).
+	defResp, err := lk.SelectDocuments(alice, &toyohrpb.SelectDocumentsRequest{Tenant: "tenants/current"})
+	if err != nil || len(defResp.GetDocuments()) != 31 {
+		t.Fatalf("default SelectDocuments len=%d err=%v, want 31", len(defResp.GetDocuments()), err)
+	}
+	if defResp.GetDocuments()[0].GetName() != otherDocName[mkUID(40)] {
+		t.Fatalf("default newest = %q, want %q", defResp.GetDocuments()[0].GetName(), otherDocName[mkUID(40)])
+	}
+
+	// 7. Size limit: 300 KiB locker succeeds (<= 512 KiB), >512 KiB rejected with InvalidArgument.
+	bigOK := mkUUID(50, 1)
+	if _, err := ugc.CommitDocuments(bob, &ugcpb.CommitDocumentsRequest{
+		WriteOperations: []*ugcpb.WriteOperation{{OperationType: &ugcpb.WriteOperation_UpdateDocument{UpdateDocument: &ugcpb.UpdateDocumentRequest{
+			Document: &ugcpb.Document{
+				Name:   "tenants/current/documents/" + lockerCollection + bigOK,
+				Fields: &commonpb.MapValue{Fields: map[string]*commonpb.Value{"blob": sv(strings.Repeat("a", 300<<10))}},
+			},
+		}}}},
+	}); err != nil {
+		t.Fatalf("300 KiB locker doc rejected: %v", err)
+	}
+	bigFail := mkUUID(50, 2)
+	if _, err := ugc.CommitDocuments(bob, &ugcpb.CommitDocumentsRequest{
+		WriteOperations: []*ugcpb.WriteOperation{{OperationType: &ugcpb.WriteOperation_UpdateDocument{UpdateDocument: &ugcpb.UpdateDocumentRequest{
+			Document: &ugcpb.Document{
+				Name:   "tenants/current/documents/" + lockerCollection + bigFail,
+				Fields: &commonpb.MapValue{Fields: map[string]*commonpb.Value{"blob": sv(strings.Repeat("a", ugcMaxLockerDoc+1))}},
+			},
+		}}}},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf(">512 KiB locker doc err=%v, want InvalidArgument", err)
+	}
+
+	// 8. Per-user locker quota caps unpublished commits at ugcMaxLockersPerUser.
+	spammer := bearerCtx(9001, "u-spammer")
+	for i := 0; i < ugcMaxLockersPerUser; i++ {
+		if _, err := commitLocker(spammer, "tenants/current", mkUUID(9001, i), "draft"); err != nil {
+			t.Fatalf("spammer locker %d failed prematurely: %v", i, err)
+		}
+	}
+	if _, err := commitLocker(spammer, "tenants/current", mkUUID(9001, ugcMaxLockersPerUser), "overflow"); status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("over-quota locker err=%v, want ResourceExhausted", err)
+	}
+
+	// 9. Repeatedly publishing lockers prunes oldest superseded entries so normal players never hit the quota.
+	editor := bearerCtx(9002, "u-editor")
+	var lastEditorUUID string
+	for i := 0; i < lockerKeepPerUser+6; i++ {
+		lastEditorUUID = mkUUID(9002, i)
+		if _, err := commitLocker(editor, "tenants/current", lastEditorUUID, fmt.Sprintf("edit-%d", i)); err != nil {
+			t.Fatalf("editor commit %d: %v", i, err)
+		}
+		if _, err := lk.RegisterDocument(editor, &toyohrpb.LockerRegisterDocumentRequest{Name: "tenants/current/documents/" + lockerCollection + lastEditorUUID}); err != nil {
+			t.Fatalf("editor register %d: %v", i, err)
+		}
+	}
+	edSel, err := lk.SelectDocuments(editor, &toyohrpb.SelectDocumentsRequest{Type: "Normal3"})
+	if err != nil || edSel.GetDocuments()[0].GetName() != Tenant+ugcDocsPart+lockerCollection+lastEditorUUID {
+		t.Fatalf("editor latest locker slot 0 = %q, want %q (err=%v)", edSel.GetDocuments()[0].GetName(), Tenant+ugcDocsPart+lockerCollection+lastEditorUUID, err)
+	}
+}
+
+type fakeGetDocStream struct {
+	grpc.ServerStream
+	ctx context.Context
+	req *ugcpb.GetDocumentRequest
+	got *ugcpb.Document
+}
+
+func (f *fakeGetDocStream) Context() context.Context { return f.ctx }
+func (f *fakeGetDocStream) RecvMsg(m any) error {
+	dst := m.(*ugcpb.GetDocumentRequest)
+	dst.Name = f.req.GetName()
+	dst.ReadMask = f.req.GetReadMask()
+	return nil
+}
+func (f *fakeGetDocStream) SendMsg(m any) error {
+	f.got = m.(*ugcpb.Document)
+	return nil
+}
+func (f *fakeGetDocStream) SendHeader(metadata.MD) error { return nil }

@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	host "github.com/openpak/npln"
+	mmpb "github.com/openpak/npln/proto/matchmaking/v1"
 )
 
 // instances are the live servers of this process, so an erase reaches their in-memory state.
@@ -147,6 +148,8 @@ func eraseUsers(_ context.Context, uids []string) (int, error) {
 		m.mu.Lock()
 		for id, t := range m.tickets {
 			if set[t.owner] {
+				m.removeWaitingLocked(t)
+				t.finishLocked(mmpb.MatchmakingTicket_CANCELLED)
 				delete(m.tickets, id)
 				n++
 			}

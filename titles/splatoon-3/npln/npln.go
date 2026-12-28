@@ -104,10 +104,10 @@ func mdGet(ctx context.Context, k string) string {
 	return ""
 }
 
-// tenantFromCtx: resource names must live under the CALLER's tenant, so echo what it sent.
+// tenantFromCtx: resource names must live under a concrete tenant, never the "current" alias.
 func tenantFromCtx(ctx context.Context) string {
 	if t := mdGet(ctx, "npln-tenant-id"); t != "" {
-		return "tenants/" + t
+		return resolveTenant("tenants/" + t)
 	}
 	return Tenant
 }
@@ -551,7 +551,7 @@ func NewServer(creds credentials.TransportCredentials, rot *atomic.Pointer[rotat
 	// Splatoon 3 room (docs/provenance.md), hence ConfigProperties; Referee publishes the match verdicts.
 	s3Rewards = emit.FromEnv("npln-splatoon-3")
 	stardew.RegisterSessions(s, Tenant, stardew.Options{
-		ConfigProperties: true, Matchmaker: true, Referee: true, LatencyServers: latencyServers,
+		ConfigProperties: true, Matchmaker: true, WaitForFullMatch: true, Referee: true, LatencyServers: latencyServers,
 		// An online session (3 minutes together in a room or pool) is a Turf Session for rewards.
 		Rewards: s3Rewards, RewardsMetric: "turf_sessions.s3",
 		OnRefereeVerdict: func(_ string, reqID string, v *commonpb.MapValue) {

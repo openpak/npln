@@ -1,7 +1,11 @@
 package npln
 
 import (
+	"context"
+	"fmt"
+	"sync"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -325,4 +329,443 @@ func TestRefereeTricolorAndCoopTeams(t *testing.T) {
 			t.Fatalf("expected referee verdict field %q to pass through", k)
 		}
 	}
+}
+
+func TestSplatoon3WaitForFullMatch(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	oldOpts, oldDelay, oldTimeout := titleOptions, placeDelay, matchQueueTimeout
+	defer func() {
+		titleOptions, placeDelay, matchQueueTimeout = oldOpts, oldDelay, oldTimeout
+	}()
+	titleOptions = Options{ConfigProperties: true, Matchmaker: true, WaitForFullMatch: true}
+	placeDelay = 0
+
+	// 1. Solo Regular Battle stays SEARCHING and transitions to TIMED_OUT instead of placing 1/8.
+	t.Run("SoloTimeout", func(t *testing.T) {
+		matchQueueTimeout = 40 * time.Millisecond
+		g := newSessionServer()
+		m := newMatchmaker(g)
+		ctx := bearerCtx(1, "u-solo-vs")
+		tk, err := m.CreateMatchmakingTicket(ctx, mmTicketReq("regular_match_config", map[string]string{"game_mode": "Regular"}))
+		if err != nil {
+			t.Fatalf("CreateMatchmakingTicket: %v", err)
+		}
+		st := newFakeStream[mmpb.MatchmakingTicket](ctx)
+		if err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tk.GetName()}, st); err != nil {
+			t.Fatalf("TrackMatchmakingTicket: %v", err)
+		}
+		got := st.got()
+		if len(got) != 2 || got[0].GetState() != mmpb.MatchmakingTicket_SEARCHING || got[1].GetState() != mmpb.MatchmakingTicket_TIMED_OUT {
+			t.Fatalf("solo timeout states = %v, want [SEARCHING, TIMED_OUT]", got)
+		}
+		if len(g.sessions) != 0 {
+			t.Fatalf("solo timeout leaked %d session(s)", len(g.sessions))
+		}
+	})
+
+	// 2. Solo Salmon Run cancels cleanly via CancelMatchmakingTicket and stream disconnect.
+	t.Run("SoloCancelAndDisconnect", func(t *testing.T) {
+		matchQueueTimeout = 5 * time.Second
+		g := newSessionServer()
+		m := newMatchmaker(g)
+
+		// Cancel via RPC.
+		ctx1 := bearerCtx(10, "u-coop-1")
+		tk1, err := m.CreateMatchmakingTicket(ctx1, mmTicketReq("coop_regular_config", map[string]string{"shift_id": "s1"}))
+		if err != nil {
+			t.Fatalf("CreateMatchmakingTicket: %v", err)
+		}
+		st1 := newFakeStream[mmpb.MatchmakingTicket](ctx1)
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tk1.GetName()}, st1)
+		}()
+		select {
+		case <-st1.notify:
+		case <-time.After(time.Second):
+			t.Fatal("did not receive initial SEARCHING")
+		}
+		if _, err := m.CancelMatchmakingTicket(ctx1, &mmpb.CancelMatchmakingTicketRequest{Name: tk1.GetName()}); err != nil {
+			t.Fatalf("CancelMatchmakingTicket: %v", err)
+		}
+		// Second cancel is idempotent.
+		if _, err := m.CancelMatchmakingTicket(ctx1, &mmpb.CancelMatchmakingTicketRequest{Name: tk1.GetName()}); err != nil {
+			t.Fatalf("second CancelMatchmakingTicket: %v", err)
+		}
+		if err := <-errCh; err != nil {
+			t.Fatalf("TrackMatchmakingTicket after cancel: %v", err)
+		}
+		got := st1.got()
+		if len(got) != 2 || got[0].GetState() != mmpb.MatchmakingTicket_SEARCHING || got[1].GetState() != mmpb.MatchmakingTicket_CANCELLED {
+			t.Fatalf("cancel states = %v, want [SEARCHING, CANCELLED]", got)
+		}
+
+		// Cancel via stream disconnect.
+		ctx2, cancel2 := context.WithCancel(bearerCtx(11, "u-coop-2"))
+		tk2, err := m.CreateMatchmakingTicket(ctx2, mmTicketReq("coop_regular_config", map[string]string{"shift_id": "s1"}))
+		if err != nil {
+			t.Fatalf("CreateMatchmakingTicket 2: %v", err)
+		}
+		st2 := newFakeStream[mmpb.MatchmakingTicket](ctx2)
+		errCh2 := make(chan error, 1)
+		go func() {
+			errCh2 <- m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tk2.GetName()}, st2)
+		}()
+		select {
+		case <-st2.notify:
+		case <-time.After(time.Second):
+			t.Fatal("did not receive initial SEARCHING on stream 2")
+		}
+		cancel2()
+		if err := <-errCh2; err != context.Canceled {
+			t.Fatalf("disconnect err = %v, want context.Canceled", err)
+		}
+		m.mu.Lock()
+		waitingCount := len(m.waiting)
+		m.mu.Unlock()
+		if waitingCount != 0 {
+			t.Fatalf("waiting queues = %d after disconnect, want 0", waitingCount)
+		}
+	})
+
+	// 3. 8 solo VS players wait in SEARCHING until the 8th arrives, then all 8 receive one 8/8 session.
+	t.Run("Full8PlayerVersusMatch", func(t *testing.T) {
+		matchQueueTimeout = 5 * time.Second
+		g := newSessionServer()
+		m := newMatchmaker(g)
+
+		type result struct {
+			uid   string
+			final *mmpb.MatchmakingTicket
+			err   error
+		}
+		results := make(chan result, 8)
+		streams := make([]*fakeStream[mmpb.MatchmakingTicket], 8)
+		var wg sync.WaitGroup
+		for i := 0; i < 8; i++ {
+			uid := fmt.Sprintf("u-vs-%d", i+1)
+			ctx := bearerCtx(uint64(200+i), uid)
+			tk, err := m.CreateMatchmakingTicket(ctx, mmTicketReq("regular_match_config", map[string]string{"game_mode": "Regular"}))
+			if err != nil {
+				t.Fatalf("create %s: %v", uid, err)
+			}
+			st := newFakeStream[mmpb.MatchmakingTicket](ctx)
+			streams[i] = st
+			wg.Add(1)
+			go func(ctx context.Context, uid, name string, st *fakeStream[mmpb.MatchmakingTicket]) {
+				defer wg.Done()
+				err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{
+					Name:                name,
+					IncludeIdTokenUsers: []string{"tenants/current/users/current"},
+				}, st)
+				var final *mmpb.MatchmakingTicket
+				if got := st.got(); len(got) > 0 {
+					final = got[len(got)-1]
+				}
+				results <- result{uid: uid, final: final, err: err}
+			}(ctx, uid, tk.GetName(), st)
+			if i < 7 {
+				select {
+				case <-st.notify:
+				case <-time.After(time.Second):
+					t.Fatalf("player %d did not receive SEARCHING", i+1)
+				}
+				if len(g.sessions) != 0 {
+					t.Fatalf("session opened early with %d players", i+1)
+				}
+			}
+		}
+		wg.Wait()
+		close(results)
+
+		var sessionName string
+		for r := range results {
+			if r.err != nil {
+				t.Fatalf("%s track err: %v", r.uid, r.err)
+			}
+			if r.final.GetState() != mmpb.MatchmakingTicket_SUCCEEDED {
+				t.Fatalf("%s final state = %v, want SUCCEEDED", r.uid, r.final.GetState())
+			}
+			gs := r.final.GetGameSession()
+			if gs.GetCurrentParticipantCount() != 8 || gs.GetMaxParticipantCount() != 8 {
+				t.Fatalf("%s session count = %d/%d, want 8/8", r.uid, gs.GetCurrentParticipantCount(), gs.GetMaxParticipantCount())
+			}
+			if sessionName == "" {
+				sessionName = gs.GetName()
+			} else if gs.GetName() != sessionName {
+				t.Fatalf("%s got session %s, want %s", r.uid, gs.GetName(), sessionName)
+			}
+			tokenCount := 0
+			for _, ms := range r.final.GetMatchedUserSessions() {
+				mine := lastSeg(ms.GetUserDefinition().GetUser()) == r.uid
+				hasTok := ms.GetMatchmakingIdToken() != ""
+				if mine != hasTok {
+					t.Fatalf("%s token scoping mismatch on %s: hasTok=%v", r.uid, ms.GetUserDefinition().GetUser(), hasTok)
+				}
+				if hasTok {
+					tokenCount++
+				}
+			}
+			if tokenCount != 1 {
+				t.Fatalf("%s got %d tokens, want 1", r.uid, tokenCount)
+			}
+		}
+	})
+
+	// 4. Salmon Run party packing: 3 + 2 + 1 matches 3+1 first, then another 2 matches 2+2.
+	t.Run("CoopPartyPacking", func(t *testing.T) {
+		matchQueueTimeout = 5 * time.Second
+		g := newSessionServer()
+		m := newMatchmaker(g)
+
+		delegate := func(hostPID uint64, hostUID string, mates ...struct {
+			pid uint64
+			uid string
+		}) ([]string, []*mmpb.UserDefinition) {
+			uds := []*mmpb.UserDefinition{{User: "tenants/current/users/" + hostUID}}
+			var toks []string
+			for _, mate := range mates {
+				resp, err := g.IssueUserDelegationToken(bearerCtx(mate.pid, mate.uid), &mmpb.IssueUserDelegationTokenRequest{
+					DelegatorUser:     "tenants/current/users/current",
+					MandataryUser:     "tenants/current/users/" + hostUID,
+					DelegationActions: []mmpb.DelegationAction{mmpb.DelegationAction_ANY_PARTICIPATION},
+				})
+				if err != nil {
+					t.Fatalf("delegate %s -> %s: %v", mate.uid, hostUID, err)
+				}
+				toks = append(toks, resp.GetUserDelegationDetail().GetUserDelegationToken())
+				uds = append(uds, &mmpb.UserDefinition{User: "tenants/current/users/" + mate.uid})
+			}
+			return toks, uds
+		}
+
+		// Queue party of 3, then party of 2 (cannot combine -> 5 > 4), then solo 1 (matches 3+1 = 4).
+		tok3, uds3 := delegate(301, "u-t3a", struct {
+			pid uint64
+			uid string
+		}{302, "u-t3b"}, struct {
+			pid uint64
+			uid string
+		}{303, "u-t3c"})
+		tk3, err := m.CreateMatchmakingTicket(bearerCtx(301, "u-t3a"), &mmpb.CreateMatchmakingTicketRequest{
+			UserDelegationTokens: tok3,
+			MatchmakingTicket: &mmpb.MatchmakingTicket{
+				MatchmakingConfig: "tenants/current/matchmakingConfigs/coop_regular_config",
+				UserDefinitions:   uds3,
+			},
+		})
+		if err != nil {
+			t.Fatalf("party 3 create: %v", err)
+		}
+
+		tok2a, uds2a := delegate(311, "u-t2a", struct {
+			pid uint64
+			uid string
+		}{312, "u-t2b"})
+		tk2a, err := m.CreateMatchmakingTicket(bearerCtx(311, "u-t2a"), &mmpb.CreateMatchmakingTicketRequest{
+			UserDelegationTokens: tok2a,
+			MatchmakingTicket: &mmpb.MatchmakingTicket{
+				MatchmakingConfig: "tenants/current/matchmakingConfigs/coop_regular_config",
+				UserDefinitions:   uds2a,
+			},
+		})
+		if err != nil {
+			t.Fatalf("party 2a create: %v", err)
+		}
+		if len(g.sessions) != 0 {
+			t.Fatal("3+2 must not form a 4-player coop session")
+		}
+
+		tk1, err := m.CreateMatchmakingTicket(bearerCtx(321, "u-solo1"), mmTicketReq("coop_regular_config", nil))
+		if err != nil {
+			t.Fatalf("solo 1 create: %v", err)
+		}
+
+		// Both tk3 and tk1 should now be SUCCEEDED in the same 4/4 session.
+		st3 := newFakeStream[mmpb.MatchmakingTicket](bearerCtx(301, "u-t3a"))
+		if err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tk3.GetName()}, st3); err != nil {
+			t.Fatalf("track tk3: %v", err)
+		}
+		st1 := newFakeStream[mmpb.MatchmakingTicket](bearerCtx(321, "u-solo1"))
+		if err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tk1.GetName()}, st1); err != nil {
+			t.Fatalf("track tk1: %v", err)
+		}
+		s3Final := st3.got()[len(st3.got())-1]
+		s1Final := st1.got()[len(st1.got())-1]
+		if s3Final.GetState() != mmpb.MatchmakingTicket_SUCCEEDED || s1Final.GetGameSession().GetName() != s3Final.GetGameSession().GetName() || s3Final.GetGameSession().GetCurrentParticipantCount() != 4 {
+			t.Fatalf("3+1 match failed: s3=%v s1=%v", s3Final.GetState(), s1Final.GetGameSession().GetName())
+		}
+
+		// Second party of 2 pairs with waiting party 2a into a second 4/4 session.
+		tok2b, uds2b := delegate(331, "u-t2c", struct {
+			pid uint64
+			uid string
+		}{332, "u-t2d"})
+		tk2b, err := m.CreateMatchmakingTicket(bearerCtx(331, "u-t2c"), &mmpb.CreateMatchmakingTicketRequest{
+			UserDelegationTokens: tok2b,
+			MatchmakingTicket: &mmpb.MatchmakingTicket{
+				MatchmakingConfig: "tenants/current/matchmakingConfigs/coop_regular_config",
+				UserDefinitions:   uds2b,
+			},
+		})
+		if err != nil {
+			t.Fatalf("party 2b create: %v", err)
+		}
+		st2a := newFakeStream[mmpb.MatchmakingTicket](bearerCtx(311, "u-t2a"))
+		st2b := newFakeStream[mmpb.MatchmakingTicket](bearerCtx(331, "u-t2c"))
+		if err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tk2a.GetName()}, st2a); err != nil {
+			t.Fatalf("track tk2a: %v", err)
+		}
+		if err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tk2b.GetName()}, st2b); err != nil {
+			t.Fatalf("track tk2b: %v", err)
+		}
+		s2aFinal := st2a.got()[len(st2a.got())-1]
+		s2bFinal := st2b.got()[len(st2b.got())-1]
+		if s2aFinal.GetState() != mmpb.MatchmakingTicket_SUCCEEDED || s2aFinal.GetGameSession().GetName() != s2bFinal.GetGameSession().GetName() || s2aFinal.GetGameSession().GetName() == s3Final.GetGameSession().GetName() {
+			t.Fatalf("2+2 match failed: s2a=%s s2b=%s", s2aFinal.GetGameSession().GetName(), s2bFinal.GetGameSession().GetName())
+		}
+	})
+
+	// 5. Version isolation, poolKey separation, and duplicate-owner replacement.
+	t.Run("VersionPoolKeyAndDuplicateOwner", func(t *testing.T) {
+		matchQueueTimeout = 5 * time.Second
+		g := newSessionServer()
+		m := newMatchmaker(g)
+
+		rememberAppVersion("u-ver-a", "002c0000")
+		rememberAppVersion("u-ver-b", "002b0000")
+		defer ForgetAppVersion("u-ver-a")
+		defer ForgetAppVersion("u-ver-b")
+
+		// Two Tableturf (cap 2) players on different title versions must not match.
+		if _, err := m.CreateMatchmakingTicket(bearerCtx(401, "u-ver-a"), mmTicketReq("minigame_config", nil)); err != nil {
+			t.Fatalf("create ver-a: %v", err)
+		}
+		if _, err := m.CreateMatchmakingTicket(bearerCtx(402, "u-ver-b"), mmTicketReq("minigame_config", nil)); err != nil {
+			t.Fatalf("create ver-b: %v", err)
+		}
+		if len(g.sessions) != 0 {
+			t.Fatal("different title versions matched together")
+		}
+
+		// Duplicate ticket from u-ver-a replaces its earlier ticket rather than matching with itself.
+		tkOld, err := m.CreateMatchmakingTicket(bearerCtx(401, "u-ver-a"), mmTicketReq("minigame_config", nil))
+		if err != nil {
+			t.Fatalf("re-create ver-a: %v", err)
+		}
+		if len(g.sessions) != 0 {
+			t.Fatal("duplicate owner matched with self")
+		}
+		stOld := newFakeStream[mmpb.MatchmakingTicket](bearerCtx(401, "u-ver-a"))
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tkOld.GetName()}, stOld)
+		}()
+		select {
+		case <-stOld.notify:
+		case <-time.After(time.Second):
+			t.Fatal("did not get SEARCHING on tkOld")
+		}
+		// Replacing tkOld cancels tkOld's waiting tracker.
+		if _, err := m.CreateMatchmakingTicket(bearerCtx(401, "u-ver-a"), mmTicketReq("minigame_config", nil)); err != nil {
+			t.Fatalf("replace ver-a: %v", err)
+		}
+		if err := <-errCh; err != nil {
+			t.Fatalf("tkOld track err: %v", err)
+		}
+		if got := stOld.got(); got[len(got)-1].GetState() != mmpb.MatchmakingTicket_CANCELLED {
+			t.Fatalf("replaced ticket state = %v, want CANCELLED", got[len(got)-1].GetState())
+		}
+	})
+
+	// 6. Backfill ticket fills remaining seats in an active session.
+	t.Run("BackfillSession", func(t *testing.T) {
+		matchQueueTimeout = 5 * time.Second
+		g := newSessionServer()
+		m := newMatchmaker(g)
+
+		// First form a 4/4 Salmon Run session, then 2 players leave -> 2/4 remaining.
+		var sessionName string
+		for i := 1; i <= 4; i++ {
+			uid := fmt.Sprintf("u-bf-%d", i)
+			tk, err := m.CreateMatchmakingTicket(bearerCtx(uint64(500+i), uid), mmTicketReq("coop_regular_config", map[string]string{"shift_id": "bf"}))
+			if err != nil {
+				t.Fatalf("seed %s: %v", uid, err)
+			}
+			if i == 4 {
+				st := newFakeStream[mmpb.MatchmakingTicket](bearerCtx(504, uid))
+				if err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tk.GetName()}, st); err != nil {
+					t.Fatalf("track seed 4: %v", err)
+				}
+				sessionName = st.got()[len(st.got())-1].GetGameSession().GetName()
+			}
+		}
+		gsid := lastSeg(sessionName)
+		g.dropMember(gsid, "u-bf-3")
+		g.dropMember(gsid, "u-bf-4")
+
+		// Remaining member u-bf-1 opens a Backfill ticket for the 2 open seats.
+		bfTk, err := m.CreateMatchmakingTicket(bearerCtx(501, "u-bf-1"), &mmpb.CreateMatchmakingTicketRequest{
+			MatchmakingTicket: &mmpb.MatchmakingTicket{
+				MatchmakingConfig: "tenants/current/matchmakingConfigs/coop_regular_config",
+				Backfill:          &mmpb.Backfill{GameSession: sessionName},
+			},
+		})
+		if err != nil {
+			t.Fatalf("backfill create: %v", err)
+		}
+		stBF := newFakeStream[mmpb.MatchmakingTicket](bearerCtx(501, "u-bf-1"))
+		bfDone := make(chan error, 1)
+		go func() {
+			bfDone <- m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: bfTk.GetName()}, stBF)
+		}()
+		select {
+		case <-stBF.notify:
+		case <-time.After(time.Second):
+			t.Fatal("backfill did not enter SEARCHING")
+		}
+
+		// One newcomer is not enough (3/4); second newcomer fills the session to 4/4.
+		tkNew1, err := m.CreateMatchmakingTicket(bearerCtx(510, "u-new-1"), mmTicketReq("coop_regular_config", map[string]string{"shift_id": "bf"}))
+		if err != nil {
+			t.Fatalf("newcomer 1 create: %v", err)
+		}
+		select {
+		case err := <-bfDone:
+			t.Fatalf("backfill finished early with only 1 newcomer: err=%v", err)
+		case <-time.After(20 * time.Millisecond):
+		}
+		tkNew2, err := m.CreateMatchmakingTicket(bearerCtx(511, "u-new-2"), mmTicketReq("coop_regular_config", map[string]string{"shift_id": "bf"}))
+		if err != nil {
+			t.Fatalf("newcomer 2 create: %v", err)
+		}
+		if err := <-bfDone; err != nil {
+			t.Fatalf("backfill track err: %v", err)
+		}
+		bfFinal := stBF.got()[len(stBF.got())-1]
+		if bfFinal.GetState() != mmpb.MatchmakingTicket_SUCCEEDED || bfFinal.GetGameSession().GetName() != sessionName || bfFinal.GetGameSession().GetCurrentParticipantCount() != 4 {
+			t.Fatalf("backfill final = %v %s (%d)", bfFinal.GetState(), bfFinal.GetGameSession().GetName(), bfFinal.GetGameSession().GetCurrentParticipantCount())
+		}
+
+		for _, tc := range []struct {
+			pid  uint64
+			uid  string
+			name string
+		}{
+			{510, "u-new-1", tkNew1.GetName()},
+			{511, "u-new-2", tkNew2.GetName()},
+		} {
+			st := newFakeStream[mmpb.MatchmakingTicket](bearerCtx(tc.pid, tc.uid))
+			if err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{
+				Name:                tc.name,
+				IncludeIdTokenUsers: []string{"tenants/current/users/current"},
+			}, st); err != nil {
+				t.Fatalf("track %s: %v", tc.uid, err)
+			}
+			fin := st.got()[len(st.got())-1]
+			if fin.GetState() != mmpb.MatchmakingTicket_SUCCEEDED || fin.GetGameSession().GetName() != sessionName {
+				t.Fatalf("newcomer %s final = %v %s, want SUCCEEDED %s", tc.uid, fin.GetState(), fin.GetGameSession().GetName(), sessionName)
+			}
+		}
+	})
 }

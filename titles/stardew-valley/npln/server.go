@@ -201,11 +201,16 @@ type Options struct {
 	// title without one keeps logging UNIMPLEMENTED for it, as before):
 	// CallerFirst puts the local player first in the ticket result, without changing room order.
 	CallerFirst bool
-	Matchmaker  bool   // matchmaking.v1 Matchmaker: ticket pools, friend pools (matchmaker.go)
-	Messaging   bool   // messaging.v1 Messaging (messaging.go)
-	UploadRelay string // fixed title slug for bounded attachment uploads
-	UGC         bool   // ugcstore.v1 Ugcstore and Screening (ugcstore.go)
-	Hydro       bool   // hydro.v1 Datastore (hydro.go)
+	Matchmaker  bool // matchmaking.v1 Matchmaker: ticket pools, friend pools (matchmaker.go)
+	// WaitForFullMatch holds public Matchmaker tickets in SEARCHING until queued tickets for
+	// the same pool key and version fill the config's full participant count (e.g. 8 for
+	// Splatoon 3 Versus, 4 for Salmon Run, 2 for Tableturf), rather than immediately returning
+	// SUCCEEDED with a 1-player session.
+	WaitForFullMatch bool
+	Messaging        bool   // messaging.v1 Messaging (messaging.go)
+	UploadRelay      string // fixed title slug for bounded attachment uploads
+	UGC              bool   // ugcstore.v1 Ugcstore and Screening (ugcstore.go)
+	Hydro            bool   // hydro.v1 Datastore (hydro.go)
 
 	// Referee publishes Splatoon 3's match verdicts on gamesync (referee.go).
 	Referee bool

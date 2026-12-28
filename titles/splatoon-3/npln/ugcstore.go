@@ -38,11 +38,13 @@ import (
 )
 
 const (
-	ugcMaxDoc   = 256 << 10 // bytes of one encoded document (a save-sized record fits)
-	ugcMaxOps   = 100       // write operations per commit
-	ugcMaxDocs  = 200000    // documents in the whole store
-	ugcMaxPath  = 1024      // bytes of a document path
-	ugcDocsPart = "/documents/"
+	ugcMaxDoc            = 256 << 10 // bytes of one encoded document or attachment
+	ugcMaxLockerDoc      = 512 << 10 // bytes of one encoded locker document
+	ugcMaxLockersPerUser = 64        // max live lockerPosts documents per player
+	ugcMaxOps            = 100       // write operations per commit
+	ugcMaxDocs           = 200000    // documents in the whole store
+	ugcMaxPath           = 1024      // bytes of a document path
+	ugcDocsPart          = "/documents/"
 )
 
 type ugcStore struct {
@@ -127,7 +129,7 @@ func (u *ugcStore) persist() error {
 	return os.Rename(tmp, u.file)
 }
 
-// splitDoc splits "tenants/<t>/documents/<path>" into its prefix (echoed back in names) and path.
+// splitDoc splits "tenants/<t>/documents/<path>" into its resolved prefix (never "tenants/current/") and path.
 func splitDoc(name string) (prefix, path string, err error) {
 	i := strings.Index(name, ugcDocsPart)
 	if !strings.HasPrefix(name, "tenants/") || i < 0 {
@@ -137,7 +139,7 @@ func splitDoc(name string) (prefix, path string, err error) {
 	if path == "" || strings.ContainsRune(path, 0) || len(path) > ugcMaxPath || strings.Contains(path, "//") {
 		return "", "", status.Error(codes.InvalidArgument, "bad document path")
 	}
-	return name[:i+len(ugcDocsPart)], path, nil
+	return resolveTenant(name[:i]) + ugcDocsPart, path, nil
 }
 
 // mayWrite: a path naming a user ("…/users/<id>/…") belongs to that user.
@@ -183,9 +185,51 @@ func isInternalUGCPath(path string) bool {
 	return strings.HasPrefix(path, "\x00")
 }
 
+func isLockerPost(path string) bool {
+	if !strings.HasPrefix(path, lockerCollection) {
+		return false
+	}
+	return pictureID.MatchString(strings.TrimPrefix(path, lockerCollection))
+}
+
+func isPlazaCollectionPath(path string) bool {
+	for _, col := range []string{pictureCollection, deckCollection, lockerCollection, lockerPhotoCollection} {
+		if strings.HasPrefix(path, col) {
+			return true
+		}
+	}
+	return false
+}
+
+func maxDocSizeForPath(path string) int {
+	if isLockerPost(path) {
+		return ugcMaxLockerDoc
+	}
+	return ugcMaxDoc
+}
+
+func stampLockerFields(d *ugcpb.Document, uid string, now *timestamppb.Timestamp) {
+	if d.Fields == nil {
+		d.Fields = &commonpb.MapValue{Fields: map[string]*commonpb.Value{}}
+	}
+	if d.Fields.Fields == nil {
+		d.Fields.Fields = map[string]*commonpb.Value{}
+	}
+	d.Fields.Fields["UID"] = sv(uid)
+	d.Fields.Fields["__report_npln_user_id"] = sv(uid)
+	if d.Fields.Fields["CreateTime"] == nil && now != nil {
+		d.Fields.Fields["CreateTime"] = &commonpb.Value{ValueType: &commonpb.Value_TimestampValue{TimestampValue: now}}
+	}
+}
+
 func (u *ugcStore) docOwnerLocked(path string) string {
 	if d := u.docs[pictureOwnerPrefix+path]; d != nil {
 		return pictureOwner(d)
+	}
+	if d := u.docs[path]; d != nil {
+		if uid := d.GetFields().GetFields()["UID"].GetStringValue(); uid != "" {
+			return uid
+		}
 	}
 	seg := strings.Split(path, "/")
 	for i := 0; i+1 < len(seg); i++ {
@@ -268,7 +312,7 @@ func (u *ugcStore) RunQuery(req *ugcpb.RunQueryRequest, stream grpc.ServerStream
 	prefix := Tenant + ugcDocsPart
 	parent := ""
 	if i := strings.Index(rawParent, "/documents"); i >= 0 {
-		prefix = rawParent[:i] + ugcDocsPart
+		prefix = resolveTenant(rawParent[:i]) + ugcDocsPart
 		parent = strings.TrimPrefix(rawParent[i+len("/documents"):], "/")
 	}
 	q := req.GetStructuredQuery()
@@ -363,9 +407,6 @@ func (u *ugcStore) resolveShortAlias(ctx context.Context, name string) (*ugcpb.D
 		return nil, false
 	}
 	prefix := tenantFromCtx(ctx) + ugcDocsPart
-	if strings.HasPrefix(name, "tenants/current/") {
-		prefix = "tenants/current" + ugcDocsPart
-	}
 	return &ugcpb.DocumentShortAlias{
 		Name:     f["name"].GetStringValue(),
 		Document: prefix + path,
@@ -431,10 +472,13 @@ func (u *ugcStore) commitDocumentsLocked(ctx context.Context, uid string, req *u
 		}
 		return u.docs[p]
 	}
-	// Picture posts have a UUID instead of users/<uid>. Keep their creator in
+	// Picture/plaza posts have a UUID instead of users/<uid>. Keep their creator in
 	// a private record in the same transaction. Never claim legacy data.
 	authorize := func(prefix, path string) bool {
 		if !picturePost(path) {
+			if isPlazaCollectionPath(path) {
+				return false
+			}
 			return mayWrite(uid, path)
 		}
 		if resolveTenant(strings.TrimSuffix(prefix, ugcDocsPart)) != Tenant {
@@ -466,6 +510,10 @@ func (u *ugcStore) commitDocumentsLocked(ctx context.Context, uid string, req *u
 			if err != nil {
 				logCommitReject(i, totalOps, "update", "", "bad-path")
 				return nil, false, err
+			}
+			if strings.HasPrefix(path, lockerCollection) && !isLockerPost(path) {
+				logCommitReject(i, totalOps, "update", path, "bad-locker-path")
+				return nil, false, status.Error(codes.InvalidArgument, "invalid locker document path")
 			}
 			if !authorize(prefix, path) {
 				logCommitReject(i, totalOps, "update", path, "not-owner")
@@ -511,8 +559,11 @@ func (u *ugcStore) commitDocumentsLocked(ctx context.Context, uid string, req *u
 					nd.Fields.Fields[k] = v
 				}
 			}
+			if isLockerPost(path) {
+				stampLockerFields(nd, uid, now)
+			}
 			nd.UpdateTime = now
-			if proto.Size(nd) > ugcMaxDoc {
+			if proto.Size(nd) > maxDocSizeForPath(path) {
 				logCommitReject(i, totalOps, "update", path, "too-large")
 				return nil, false, status.Error(codes.InvalidArgument, "document too large")
 			}
@@ -523,6 +574,10 @@ func (u *ugcStore) commitDocumentsLocked(ctx context.Context, uid string, req *u
 			if err != nil {
 				logCommitReject(i, totalOps, "delete", "", "bad-path")
 				return nil, false, err
+			}
+			if strings.HasPrefix(path, lockerCollection) && !isLockerPost(path) {
+				logCommitReject(i, totalOps, "delete", path, "bad-locker-path")
+				return nil, false, status.Error(codes.InvalidArgument, "invalid locker document path")
 			}
 			if !authorize(prefix, path) {
 				logCommitReject(i, totalOps, "delete", path, "not-owner")
@@ -544,6 +599,10 @@ func (u *ugcStore) commitDocumentsLocked(ctx context.Context, uid string, req *u
 				logCommitReject(i, totalOps, "transform", "", "bad-path")
 				return nil, false, err
 			}
+			if strings.HasPrefix(path, lockerCollection) && !isLockerPost(path) {
+				logCommitReject(i, totalOps, "transform", path, "bad-locker-path")
+				return nil, false, status.Error(codes.InvalidArgument, "invalid locker document path")
+			}
 			if !authorize(prefix, path) {
 				logCommitReject(i, totalOps, "transform", path, "not-owner")
 				return nil, false, status.Error(codes.PermissionDenied, "not your document")
@@ -556,7 +615,14 @@ func (u *ugcStore) commitDocumentsLocked(ctx context.Context, uid string, req *u
 			for _, t := range o.TransformDocument.GetFieldTransforms() {
 				res.TransformResults = append(res.TransformResults, transform(nd.Fields, t, now))
 			}
+			if isLockerPost(path) {
+				stampLockerFields(nd, uid, now)
+			}
 			nd.UpdateTime = now
+			if proto.Size(nd) > maxDocSizeForPath(path) {
+				logCommitReject(i, totalOps, "transform", path, "too-large")
+				return nil, false, status.Error(codes.InvalidArgument, "document too large")
+			}
 			work[path] = nd
 			kinds = append(kinds, "transform "+docKind(path))
 		case *ugcpb.WriteOperation_ImportAttachment:
@@ -580,7 +646,7 @@ func (u *ugcStore) commitDocumentsLocked(ctx context.Context, uid string, req *u
 			kinds = append(kinds, "import attachment")
 		case *ugcpb.WriteOperation_SetAttachment:
 			r := o.SetAttachment
-			path, err := attachmentPath(uid, r.GetParent(), nil)
+			path, err := attachmentPath(uid, r.GetParent(), authorize)
 			if err != nil {
 				logCommitReject(i, totalOps, "set-attachment", r.GetParent(), "bad-parent")
 				return nil, false, err
@@ -632,6 +698,28 @@ func (u *ugcStore) commitDocumentsLocked(ctx context.Context, uid string, req *u
 	}
 	if len(next) > ugcMaxDocs {
 		return nil, false, status.Error(codes.ResourceExhausted, "store full")
+	}
+	touchedLocker := false
+	for path, d := range work {
+		if d != nil && isLockerPost(path) {
+			touchedLocker = true
+			break
+		}
+	}
+	if touchedLocker {
+		myLockers := 0
+		for path := range next {
+			if !isLockerPost(path) {
+				continue
+			}
+			if pictureOwner(next[pictureOwnerPrefix+path]) == uid || next[path].GetFields().GetFields()["UID"].GetStringValue() == uid {
+				myLockers++
+			}
+		}
+		if myLockers > ugcMaxLockersPerUser {
+			logCommitReject(0, totalOps, "quota", lockerCollection+"<post>", "locker-quota")
+			return nil, false, status.Error(codes.ResourceExhausted, "locker document quota exceeded")
+		}
 	}
 	var total, mine int
 	for path, d := range next {

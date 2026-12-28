@@ -228,8 +228,8 @@ func TestSplatoon3VerdictAndFeatureRewards(t *testing.T) {
 	}
 
 	// 4. Plaza post register + ikasu vote -> splatoon3_plaza_posts + splatoon3_ikasu_given
-	lockerPath := lockerCollection + "users/" + uid + "/main"
-	store.docs[lockerPath] = &ugcpb.Document{Name: lockerPath, Fields: &commonpb.MapValue{Fields: map[string]*commonpb.Value{}}}
+	lockerPath := lockerCollection + "11111111-2222-3333-4444-555555555555"
+	store.docs[lockerPath] = &ugcpb.Document{Name: lockerPath, Fields: &commonpb.MapValue{Fields: map[string]*commonpb.Value{"UID": sv(uid)}}}
 	pi := &plazaIndex{
 		ugc:   store,
 		file:  filepath.Join(dir, "plaza.json"),

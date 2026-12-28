@@ -52,6 +52,7 @@ type gsSession struct {
 
 type watcher struct {
 	gsid string
+	uss  string
 	wake chan struct{}
 	// Registration and enqueueing happen under g.mu. Only the stream owner
 	// sends responses, so a slow peer cannot reorder writes or hold g.mu.
@@ -75,8 +76,14 @@ type watchEvent struct {
 // deliver queues each write once, including identical mailbox retransmissions.
 // The caller holds g.mu. Stored fields are immutable after publication.
 func (g *gamesyncServer) deliver(gsid, name, kind string, m *commonpb.MapValue) {
+	g.deliverTo(gsid, "", name, kind, m)
+}
+
+// deliverTo queues a write to watchers in gsid; when onlyUss is non-empty, only watchers
+// belonging to that user session receive it. Caller holds g.mu.
+func (g *gamesyncServer) deliverTo(gsid, onlyUss, name, kind string, m *commonpb.MapValue) {
 	for w := range g.watchers {
-		if w.gsid != gsid {
+		if w.gsid != gsid || (onlyUss != "" && w.uss != onlyUss) {
 			continue
 		}
 		for _, t := range w.targets {
@@ -135,10 +142,17 @@ type gamesyncServer struct {
 	sess     map[string]*gsSession         // by user-session uuid
 	store    map[string]*commonpb.MapValue // gsid + "|" + doc name -> fields written by the game
 	watchers map[*watcher]struct{}
+	reports  map[string]*pendingReport // gsid + "|" + resultName -> pending match-end reports
 }
 
 func newGamesync(mm *sessionServer) *gamesyncServer {
-	return &gamesyncServer{mm: mm, sess: map[string]*gsSession{}, store: map[string]*commonpb.MapValue{}, watchers: map[*watcher]struct{}{}}
+	return &gamesyncServer{
+		mm:       mm,
+		sess:     map[string]*gsSession{},
+		store:    map[string]*commonpb.MapValue{},
+		watchers: map[*watcher]struct{}{},
+		reports:  map[string]*pendingReport{},
+	}
 }
 
 func gsStr(s string) *commonpb.Value {
@@ -554,7 +568,7 @@ func (g *gamesyncServer) KeepUserSession(stream grpc.BidiStreamingServer[gspb.Ke
 	send := stream.Send
 	targets := map[string]*target{}
 	w := &watcher{
-		wake: make(chan struct{}, 1), targets: targets,
+		uss: streamUss, wake: make(chan struct{}, 1), targets: targets,
 		events: make(chan watchEvent, 256), overflow: make(chan struct{}, 1),
 	}
 	if s := g.lookup(streamUss); s != nil {
@@ -600,6 +614,7 @@ func (g *gamesyncServer) KeepUserSession(stream grpc.BidiStreamingServer[gspb.Ke
 			delete(g.store, w.gsid+"|"+n)
 			g.deliver(w.gsid, n, "DELETED", nil) // tell the others (the host) this station is gone
 		}
+		g.recheckPendingReportsLocked(w.gsid)
 		g.mu.Unlock()
 		if gone != nil {
 			g.mm.dropMember(gone.gsid, gone.uid) // matchmaking membership follows the gamesync session
@@ -657,7 +672,7 @@ func (g *gamesyncServer) KeepUserSession(stream grpc.BidiStreamingServer[gspb.Ke
 			if targets[e.target.tid] != e.target {
 				continue
 			}
-			force := e.kind == "UPDATED" && strings.Contains(e.name, "/__stu/")
+			force := e.kind == "UPDATED" && (strings.Contains(e.name, "/__stu/") || strings.Contains(e.name, "@@RefereeResult/"))
 			if err := push(e.target.tid, e.kind, e.name, e.fields, force); err != nil {
 				return err
 			}
@@ -1002,7 +1017,7 @@ func (g *gamesyncServer) apply(ctx context.Context, ops []*gspb.WriteOperation) 
 		}
 		g.deliver(gsid, opName(op), kind, doc)
 		if op.GetDeleteDocument() == nil {
-			g.publishVerdict(gsid, opName(op), g.store[k])
+			g.publishVerdictFrom(gsid, opName(op), g.store[k], caller.uss)
 		}
 		if os.Getenv("NPLN_GS_DIAG") != "" && redact.TraceBodies() {
 			log.Printf("[GS][DIAG] %s = %s", opName(op), prototext.MarshalOptions{Multiline: false}.Format(g.store[k]))

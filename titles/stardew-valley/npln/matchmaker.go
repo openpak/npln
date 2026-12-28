@@ -35,10 +35,34 @@ import (
 // placeDelay is the pause between the SEARCHING and PLACING updates of a ticket and the result.
 var placeDelay = 300 * time.Millisecond
 
+// matchQueueTimeout caps how long a ticket stays in SEARCHING under WaitForFullMatch before
+// transitioning to TIMED_OUT ("Not enough players"). Matches Splatoon 3's ~400 s search window.
+var matchQueueTimeout = 400 * time.Second
+
 type mmTicket struct {
-	t     *mmpb.MatchmakingTicket // as created: SEARCHING, the caller's definition only
-	owner string                  // user id
-	gsid  string                  // the session it was placed in, once tracked
+	t         *mmpb.MatchmakingTicket // as created: SEARCHING, concrete user definitions
+	owner     string                  // caller user id
+	tenant    string                  // caller tenant resource
+	version   string                  // caller title version (appversion.go)
+	key       string                  // poolKey(t)
+	capacity  int32                   // target lobby size for WaitForFullMatch
+	backfill  string                  // target game session id when this is a backfill ticket
+	createdAt time.Time               // when queued (WaitForFullMatch)
+	gsid      string                  // the session it was placed in, once matched
+	state     mmpb.MatchmakingTicket_State
+	ready     chan struct{} // closed when state leaves SEARCHING (WaitForFullMatch)
+	closed    bool
+}
+
+func (t *mmTicket) finishLocked(st mmpb.MatchmakingTicket_State) {
+	if t.closed {
+		return
+	}
+	t.state = st
+	t.closed = true
+	if t.ready != nil {
+		close(t.ready)
+	}
 }
 
 type matchmaker struct {
@@ -46,11 +70,16 @@ type matchmaker struct {
 	rooms *sessionServer
 
 	mu      sync.Mutex
-	tickets map[string]*mmTicket // ticket id -> ticket
+	tickets map[string]*mmTicket   // ticket id -> ticket
+	waiting map[string][]*mmTicket // poolKey -> FIFO queue of SEARCHING tickets (WaitForFullMatch)
 }
 
 func newMatchmaker(rooms *sessionServer) *matchmaker {
-	return &matchmaker{rooms: rooms, tickets: map[string]*mmTicket{}}
+	return &matchmaker{
+		rooms:   rooms,
+		tickets: map[string]*mmTicket{},
+		waiting: map[string][]*mmTicket{},
+	}
 }
 
 func strAttr(ud *mmpb.UserDefinition, k string) string {
@@ -138,39 +167,108 @@ func (m *matchmaker) CreateMatchmakingTicket(ctx context.Context, req *mmpb.Crea
 	if err != nil {
 		return nil, err
 	}
+	callerID := lastSeg(user)
 	in := req.GetMatchmakingTicket()
-	if err := m.validateTicketUsers(in.GetUserDefinitions(), lastSeg(user), req.GetUserDelegationTokens()); err != nil {
-		return nil, err
-	}
-	tn := tenantFromCtx(ctx)
-	uds := make([]*mmpb.UserDefinition, len(in.GetUserDefinitions()))
-	for i, raw := range in.GetUserDefinitions() {
-		u := raw.GetUser()
-		if id := lastSeg(u); id == "" || id == "current" {
-			u = user
-		} else {
-			u = tn + "/users/" + id
-		}
-		uds[i] = userDef(u, raw)
-	}
-	ud := uds[0]
+	bfGSID := lastSeg(in.GetBackfill().GetGameSession())
 	cfg := lastSeg(in.GetMatchmakingConfig())
 	if cfg == "" {
 		return nil, status.Error(codes.InvalidArgument, "a ticket names a matchmaking config")
 	}
-	if err := m.friendPoolAllowed(cfg, strAttr(ud, "FriendGameSessionId"), user); err != nil {
-		return nil, err
+	tn := tenantFromCtx(ctx)
+	var uds []*mmpb.UserDefinition
+	if bfGSID != "" {
+		g := m.rooms
+		g.mu.Lock()
+		s := g.sessions[bfGSID]
+		isMember := s != nil && s.GetState() == mmpb.GameSession_ACTIVE && hasUID(g.members[bfGSID], callerID)
+		g.mu.Unlock()
+		if s == nil || s.GetState() != mmpb.GameSession_ACTIVE {
+			return nil, status.Error(codes.NotFound, "backfill game session is not active")
+		}
+		if !isMember {
+			return nil, status.Error(codes.PermissionDenied, "caller is not a member of the backfill session")
+		}
+		for _, raw := range in.GetUserDefinitions() {
+			u := raw.GetUser()
+			if id := lastSeg(u); id == "" || id == "current" {
+				u = user
+			} else {
+				u = tn + "/users/" + id
+			}
+			uds = append(uds, userDef(u, raw))
+		}
+	} else {
+		if err := m.validateTicketUsers(in.GetUserDefinitions(), callerID, req.GetUserDelegationTokens()); err != nil {
+			return nil, err
+		}
+		uds = make([]*mmpb.UserDefinition, len(in.GetUserDefinitions()))
+		for i, raw := range in.GetUserDefinitions() {
+			u := raw.GetUser()
+			if id := lastSeg(u); id == "" || id == "current" {
+				u = user
+			} else {
+				u = tn + "/users/" + id
+			}
+			uds[i] = userDef(u, raw)
+		}
+		if err := m.friendPoolAllowed(cfg, strAttr(uds[0], "FriendGameSessionId"), user); err != nil {
+			return nil, err
+		}
 	}
 	t := &mmpb.MatchmakingTicket{
 		Name:              tn + "/matchmakingTickets/" + uuid4(),
 		MatchmakingConfig: tn + "/matchmakingConfigs/" + cfg,
+		Backfill:          in.GetBackfill(),
 		UserDefinitions:   uds,
 		State:             mmpb.MatchmakingTicket_SEARCHING,
 	}
+	key := poolKey(t)
+	if bfGSID != "" {
+		m.rooms.mu.Lock()
+		if pk := m.rooms.pools[bfGSID]; pk != "" {
+			key = pk
+		}
+		m.rooms.mu.Unlock()
+	}
+	capacity := capacityFromConfig(cfg)
+	if capacity == 0 {
+		capacity = defaultMaxParticipants()
+	}
+	tk := &mmTicket{
+		t:         t,
+		owner:     callerID,
+		tenant:    tn,
+		version:   callerVersion(ctx),
+		key:       key,
+		capacity:  capacity,
+		backfill:  bfGSID,
+		createdAt: time.Now(),
+		state:     mmpb.MatchmakingTicket_SEARCHING,
+		ready:     make(chan struct{}),
+	}
 	m.mu.Lock()
-	m.tickets[lastSeg(t.Name)] = &mmTicket{t: t, owner: lastSeg(user)}
+	if titleOptions.WaitForFullMatch {
+		// Replace any earlier SEARCHING ticket from the same owner so a re-queueing player
+		// cannot occupy multiple seats in one match.
+		for id, prev := range m.tickets {
+			if prev.owner == callerID && !prev.closed && prev.backfill == bfGSID {
+				m.removeWaitingLocked(prev)
+				prev.finishLocked(mmpb.MatchmakingTicket_CANCELLED)
+				delete(m.tickets, id)
+			}
+		}
+		m.tickets[lastSeg(t.Name)] = tk
+		m.waiting[key] = append(m.waiting[key], tk)
+		m.tryMatchLocked(key)
+	} else {
+		m.tickets[lastSeg(t.Name)] = tk
+	}
 	m.mu.Unlock()
-	log.Printf("[MM] Matchmaker ticket %s config=%s key=%s users=%d by %s", redact.Seg(t.Name), redact.Tag(cfg), redact.Tag(strAttr(ud, "MatchingKey")), len(uds), redact.Seg(user))
+	var matchKey string
+	if len(uds) > 0 {
+		matchKey = strAttr(uds[0], "MatchingKey")
+	}
+	log.Printf("[MM] Matchmaker ticket %s config=%s key=%s users=%d backfill=%s by %s", redact.Seg(t.Name), redact.Tag(cfg), redact.Tag(matchKey), len(uds), redact.Tag(bfGSID), redact.Seg(user))
 	return proto.Clone(t).(*mmpb.MatchmakingTicket), nil
 }
 
@@ -209,7 +307,10 @@ func (m *matchmaker) owned(name, uid string) *mmTicket {
 }
 
 func poolKey(t *mmpb.MatchmakingTicket) string {
-	ud := t.GetUserDefinitions()[0]
+	var ud *mmpb.UserDefinition
+	if uds := t.GetUserDefinitions(); len(uds) > 0 {
+		ud = uds[0]
+	}
 	parts := []string{
 		lastSeg(t.GetMatchmakingConfig()),
 		strAttr(ud, "MatchingKey"),
@@ -227,6 +328,318 @@ func poolKey(t *mmpb.MatchmakingTicket) string {
 		}
 	}
 	return strings.Join(parts, "\x00")
+}
+
+// removeWaitingLocked removes tk from its pool's waiting slice. Caller holds m.mu.
+func (m *matchmaker) removeWaitingLocked(tk *mmTicket) {
+	q := m.waiting[tk.key]
+	for i, w := range q {
+		if w == tk {
+			q = append(q[:i], q[i+1:]...)
+			if len(q) == 0 {
+				delete(m.waiting, tk.key)
+			} else {
+				m.waiting[tk.key] = q
+			}
+			return
+		}
+	}
+}
+
+func ticketUIDs(tk *mmTicket) []string {
+	uds := tk.t.GetUserDefinitions()
+	uids := make([]string, 0, len(uds))
+	for _, ud := range uds {
+		if u := lastSeg(ud.GetUser()); u != "" {
+			uids = append(uids, u)
+		}
+	}
+	return uids
+}
+
+// pickBatch chooses the FIFO-earliest subset of candidates whose total user count equals target,
+// with all chosen UIDs distinct and disjoint from excludeUIDs. All candidates must already be
+// version-compatible with each other.
+func pickBatch(candidates []*mmTicket, target int32, excludeUIDs map[string]bool) []*mmTicket {
+	if target <= 0 || len(candidates) == 0 {
+		return nil
+	}
+	filtered := make([]*mmTicket, 0, len(candidates))
+	uidLists := make([][]string, 0, len(candidates))
+	uidCount := map[string]int{}
+	var total int32
+	for _, tk := range candidates {
+		sz := int32(len(tk.t.GetUserDefinitions()))
+		if sz == 0 || sz > target {
+			continue
+		}
+		uids := ticketUIDs(tk)
+		overlap := false
+		for _, u := range uids {
+			if excludeUIDs[u] {
+				overlap = true
+				break
+			}
+		}
+		if overlap {
+			continue
+		}
+		filtered = append(filtered, tk)
+		uidLists = append(uidLists, uids)
+		total += sz
+		for _, u := range uids {
+			uidCount[u]++
+		}
+	}
+	if total < target {
+		return nil
+	}
+	hasConflict := make([]bool, len(filtered))
+	for i, uids := range uidLists {
+		for _, u := range uids {
+			if uidCount[u] > 1 {
+				hasConflict[i] = true
+				break
+			}
+		}
+	}
+	suffixSum := make([]int32, len(filtered)+1)
+	for i := len(filtered) - 1; i >= 0; i-- {
+		suffixSum[i] = suffixSum[i+1] + int32(len(filtered[i].t.GetUserDefinitions()))
+	}
+	usedUIDs := map[string]bool{}
+	var chosen []*mmTicket
+	var dfs func(start int, need int32) bool
+	dfs = func(start int, need int32) bool {
+		if need == 0 {
+			return true
+		}
+		if start >= len(filtered) || suffixSum[start] < need {
+			return false
+		}
+		var triedDisjoint [5]bool
+		for i := start; i < len(filtered); i++ {
+			tk := filtered[i]
+			sz := int32(len(tk.t.GetUserDefinitions()))
+			if sz > need {
+				continue
+			}
+			if !hasConflict[i] && sz < int32(len(triedDisjoint)) && triedDisjoint[sz] {
+				continue
+			}
+			clash := false
+			for _, u := range uidLists[i] {
+				if usedUIDs[u] {
+					clash = true
+					break
+				}
+			}
+			if clash {
+				continue
+			}
+			for _, u := range uidLists[i] {
+				usedUIDs[u] = true
+			}
+			chosen = append(chosen, tk)
+			if dfs(i+1, need-sz) {
+				return true
+			}
+			chosen = chosen[:len(chosen)-1]
+			for _, u := range uidLists[i] {
+				delete(usedUIDs, u)
+			}
+			if !hasConflict[i] && sz < int32(len(triedDisjoint)) {
+				triedDisjoint[sz] = true
+			}
+		}
+		return false
+	}
+	if !dfs(0, target) {
+		return nil
+	}
+	return chosen
+}
+
+// tryMatchLocked checks whether waiting tickets under key can fill a pending backfill session
+// or form one or more complete matches. Caller holds m.mu (acquires rooms.mu inside; lock order
+// is always m.mu -> rooms.mu).
+func (m *matchmaker) tryMatchLocked(key string) {
+	q := m.waiting[key]
+	if len(q) == 0 {
+		return
+	}
+	// Prune any orphaned tickets that were never tracked past matchQueueTimeout.
+	if matchQueueTimeout > 0 {
+		now := time.Now()
+		kept := q[:0]
+		for _, tk := range q {
+			if !tk.closed && !tk.createdAt.IsZero() && now.Sub(tk.createdAt) >= matchQueueTimeout {
+				tk.finishLocked(mmpb.MatchmakingTicket_TIMED_OUT)
+				delete(m.tickets, lastSeg(tk.t.Name))
+				continue
+			}
+			if !tk.closed {
+				kept = append(kept, tk)
+			}
+		}
+		if len(kept) == 0 {
+			delete(m.waiting, key)
+			return
+		}
+		m.waiting[key] = kept
+	}
+
+	g := m.rooms
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	// 1. Satisfy active backfill tickets first so in-progress lobbies refill before new ones open.
+	for {
+		progressed := false
+		for _, bf := range append([]*mmTicket(nil), m.waiting[key]...) {
+			if bf.closed || bf.backfill == "" {
+				continue
+			}
+			s := g.sessions[bf.backfill]
+			if s == nil || s.GetState() != mmpb.GameSession_ACTIVE {
+				m.removeWaitingLocked(bf)
+				bf.finishLocked(mmpb.MatchmakingTicket_FAILED)
+				progressed = true
+				continue
+			}
+			existing := map[string]bool{}
+			for _, us := range g.members[bf.backfill] {
+				existing[lastSeg(us.GetUser())] = true
+			}
+			vacancy := s.GetMaxParticipantCount() - int32(len(g.members[bf.backfill]))
+			if vacancy <= 0 {
+				m.removeWaitingLocked(bf)
+				bf.gsid = bf.backfill
+				bf.finishLocked(mmpb.MatchmakingTicket_SUCCEEDED)
+				progressed = true
+				continue
+			}
+			var cands []*mmTicket
+			for _, tk := range m.waiting[key] {
+				if tk.closed || tk.backfill != "" || !g.versionFits(bf.backfill, tk.version) {
+					continue
+				}
+				cands = append(cands, tk)
+			}
+			batch := pickBatch(cands, vacancy, existing)
+			if batch == nil {
+				continue
+			}
+			added := 0
+			for _, tk := range batch {
+				for _, memberUD := range tk.t.GetUserDefinitions() {
+					us := s.GetName() + "/userSessions/" + uuid4()
+					g.addMember(bf.backfill, &mmpb.UserSession{
+						Name:        us,
+						User:        memberUD.GetUser(),
+						State:       mmpb.UserSession_ACTIVE,
+						Team:        memberUD.GetTeam(),
+						Attributes:  memberUD.GetAttributes(),
+						LatencyData: memberUD.GetLatencyData(),
+						CreateTime:  timestamppb.Now(),
+					})
+					added++
+				}
+				m.removeWaitingLocked(tk)
+				tk.gsid = bf.backfill
+				tk.finishLocked(mmpb.MatchmakingTicket_SUCCEEDED)
+			}
+			m.removeWaitingLocked(bf)
+			bf.gsid = bf.backfill
+			bf.finishLocked(mmpb.MatchmakingTicket_SUCCEEDED)
+			log.Printf("[MM] backfill matched session=%s (+%d -> %d/%d)", redact.Tag(bf.backfill), added, len(g.members[bf.backfill]), s.GetMaxParticipantCount())
+			progressed = true
+		}
+		if !progressed {
+			break
+		}
+	}
+
+	// 2. Form complete full-capacity matches from remaining normal tickets in FIFO order.
+	for {
+		var normals []*mmTicket
+		for _, tk := range m.waiting[key] {
+			if !tk.closed && tk.backfill == "" {
+				normals = append(normals, tk)
+			}
+		}
+		if len(normals) == 0 {
+			break
+		}
+		// Build the ordered set of target versions to evaluate without mixing two distinct
+		// concrete title versions in one session.
+		var versions []string
+		seenVer := map[string]bool{}
+		for _, tk := range normals {
+			if tk.version != "" && !seenVer[tk.version] {
+				seenVer[tk.version] = true
+				versions = append(versions, tk.version)
+			}
+		}
+		if len(versions) == 0 {
+			versions = []string{""}
+		}
+		var batch []*mmTicket
+		for _, ver := range versions {
+			var cands []*mmTicket
+			for _, tk := range normals {
+				if ver == "" {
+					if tk.version == "" {
+						cands = append(cands, tk)
+					}
+				} else if tk.version == "" || tk.version == ver {
+					cands = append(cands, tk)
+				}
+			}
+			if len(cands) == 0 {
+				continue
+			}
+			target := cands[0].capacity
+			if target <= 0 {
+				target = defaultMaxParticipants()
+			}
+			if b := pickBatch(cands, target, nil); b != nil {
+				batch = b
+				break
+			}
+		}
+		if batch == nil {
+			break
+		}
+		batchVer := ""
+		for _, tk := range batch {
+			if tk.version != "" {
+				batchVer = tk.version
+				break
+			}
+		}
+		anchor := batch[0]
+		gsid := m.newPoolLocked(anchor.tenant, anchor.t, key, batchVer, anchor.owner)
+		s := g.sessions[gsid]
+		for _, tk := range batch {
+			for _, memberUD := range tk.t.GetUserDefinitions() {
+				us := s.GetName() + "/userSessions/" + uuid4()
+				g.addMember(gsid, &mmpb.UserSession{
+					Name:        us,
+					User:        memberUD.GetUser(),
+					State:       mmpb.UserSession_ACTIVE,
+					Team:        memberUD.GetTeam(),
+					Attributes:  memberUD.GetAttributes(),
+					LatencyData: memberUD.GetLatencyData(),
+					CreateTime:  timestamppb.Now(),
+				})
+			}
+			m.removeWaitingLocked(tk)
+			tk.gsid = gsid
+			tk.finishLocked(mmpb.MatchmakingTicket_SUCCEEDED)
+		}
+		log.Printf("[MM] full match formed session=%s config=%s (%d/%d from %d tickets)", redact.Tag(gsid), redact.Tag(lastSeg(anchor.t.GetMatchmakingConfig())), len(g.members[gsid]), s.GetMaxParticipantCount(), len(batch))
+	}
 }
 
 // place seats the ticket's player(s) in its pool: the session the caller already holds a seat in,
@@ -278,9 +691,21 @@ func (m *matchmaker) place(ctx context.Context, t *mmpb.MatchmakingTicket) (stri
 
 // newPool opens a pool session. Caller holds rooms.mu.
 func (m *matchmaker) newPool(ctx context.Context, t *mmpb.MatchmakingTicket, key string) string {
+	owner := ""
+	if uds := t.GetUserDefinitions(); len(uds) > 0 {
+		owner = lastSeg(uds[0].GetUser())
+	}
+	return m.newPoolLocked(tenantFromCtx(ctx), t, key, callerVersion(ctx), owner)
+}
+
+// newPoolLocked opens a pool session without requiring a request context. Caller holds rooms.mu.
+func (m *matchmaker) newPoolLocked(tenant string, t *mmpb.MatchmakingTicket, key, version, owner string) string {
 	cfg := lastSeg(t.GetMatchmakingConfig())
-	ud := t.GetUserDefinitions()[0]
-	gsName := tenantFromCtx(ctx) + "/gameSessions/" + uuid4()
+	var ud *mmpb.UserDefinition
+	if uds := t.GetUserDefinitions(); len(uds) > 0 {
+		ud = uds[0]
+	}
+	gsName := tenant + "/gameSessions/" + uuid4()
 	props := map[string]*commonpb.Value{"_BaseConfigName": gsStr(cfg), "_AliasSuffix": gsStr("")}
 	if k := strAttr(ud, "MatchingKey"); k != "" {
 		props["MatchingKey"] = gsStr(k)
@@ -291,7 +716,7 @@ func (m *matchmaker) newPool(ctx context.Context, t *mmpb.MatchmakingTicket, key
 	}
 	capacity := capacityFromConfig(cfg)
 	if capacity == 0 {
-		capacity = 4
+		capacity = defaultMaxParticipants()
 	}
 	s := &mmpb.GameSession{
 		Name:                gsName,
@@ -308,8 +733,8 @@ func (m *matchmaker) newPool(ctx context.Context, t *mmpb.MatchmakingTicket, key
 	m.rooms.sessions[gsid] = s
 	m.rooms.configs[gsid] = cfg
 	m.rooms.pools[gsid] = key
-	m.rooms.versions[gsid] = callerVersion(ctx)
-	m.rooms.hosts[gsid] = hostOf(lastSeg(ud.GetUser())) // a pool's host is the player who opened it
+	m.rooms.versions[gsid] = version
+	m.rooms.hosts[gsid] = hostOf(owner) // a pool's host is the player who opened it
 	log.Printf("[MM] pool session %s opened: config=%s capacity=%d friend room=%s", redact.Tag(gsid), redact.Tag(cfg), capacity, redact.Tag(room))
 	return gsid
 }
@@ -324,6 +749,20 @@ func wantsToken(include []string, uid string) bool {
 	return false
 }
 
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (m *matchmaker) TrackMatchmakingTicket(req *mmpb.TrackMatchmakingTicketRequest, stream grpc.ServerStreamingServer[mmpb.MatchmakingTicket]) error {
 	ctx := stream.Context()
 	user, err := callerUser(ctx)
@@ -334,22 +773,91 @@ func (m *matchmaker) TrackMatchmakingTicket(req *mmpb.TrackMatchmakingTicketRequ
 	if tk == nil {
 		return status.Error(codes.PermissionDenied, "not the caller's ticket")
 	}
-	m.mu.Lock()
-	gsid := tk.gsid
-	m.mu.Unlock()
-	if gsid == "" || m.rooms.sessionOf(gsid) == nil {
-		gsid, _ = m.place(ctx, tk.t)
-		m.mu.Lock()
-		tk.gsid = gsid
-		m.mu.Unlock()
-	}
-	for _, st := range []mmpb.MatchmakingTicket_State{mmpb.MatchmakingTicket_SEARCHING, mmpb.MatchmakingTicket_PLACING} {
-		phase := proto.Clone(tk.t).(*mmpb.MatchmakingTicket)
-		phase.State = st
-		if err := stream.Send(phase); err != nil {
+	var gsid string
+	if titleOptions.WaitForFullMatch {
+		searching := proto.Clone(tk.t).(*mmpb.MatchmakingTicket)
+		searching.State = mmpb.MatchmakingTicket_SEARCHING
+		if err := stream.Send(searching); err != nil {
+			m.mu.Lock()
+			if !tk.closed {
+				m.removeWaitingLocked(tk)
+				tk.finishLocked(mmpb.MatchmakingTicket_CANCELLED)
+				delete(m.tickets, lastSeg(tk.t.Name))
+			}
+			m.mu.Unlock()
 			return err
 		}
-		time.Sleep(placeDelay)
+		var timerC <-chan time.Time
+		var timer *time.Timer
+		if matchQueueTimeout > 0 {
+			timer = time.NewTimer(matchQueueTimeout)
+			timerC = timer.C
+		}
+		var finalState mmpb.MatchmakingTicket_State
+		select {
+		case <-tk.ready:
+			if timer != nil {
+				timer.Stop()
+			}
+			m.mu.Lock()
+			finalState, gsid = tk.state, tk.gsid
+			m.mu.Unlock()
+		case <-timerC:
+			m.mu.Lock()
+			if !tk.closed {
+				m.removeWaitingLocked(tk)
+				tk.finishLocked(mmpb.MatchmakingTicket_TIMED_OUT)
+				delete(m.tickets, lastSeg(tk.t.Name))
+			}
+			finalState, gsid = tk.state, tk.gsid
+			m.mu.Unlock()
+		case <-ctx.Done():
+			if timer != nil {
+				timer.Stop()
+			}
+			m.mu.Lock()
+			if !tk.closed {
+				m.removeWaitingLocked(tk)
+				tk.finishLocked(mmpb.MatchmakingTicket_CANCELLED)
+				delete(m.tickets, lastSeg(tk.t.Name))
+			}
+			m.mu.Unlock()
+			return ctx.Err()
+		}
+		if finalState != mmpb.MatchmakingTicket_SUCCEEDED {
+			done := proto.Clone(tk.t).(*mmpb.MatchmakingTicket)
+			done.State = finalState
+			log.Printf("[MM] Matchmaker ticket %s -> %s", redact.Seg(tk.t.Name), finalState)
+			return stream.Send(done)
+		}
+		placing := proto.Clone(tk.t).(*mmpb.MatchmakingTicket)
+		placing.State = mmpb.MatchmakingTicket_PLACING
+		if err := stream.Send(placing); err != nil {
+			return err
+		}
+		if err := sleepCtx(ctx, placeDelay); err != nil {
+			return err
+		}
+	} else {
+		m.mu.Lock()
+		gsid = tk.gsid
+		m.mu.Unlock()
+		if gsid == "" || m.rooms.sessionOf(gsid) == nil {
+			gsid, _ = m.place(ctx, tk.t)
+			m.mu.Lock()
+			tk.gsid = gsid
+			m.mu.Unlock()
+		}
+		for _, st := range []mmpb.MatchmakingTicket_State{mmpb.MatchmakingTicket_SEARCHING, mmpb.MatchmakingTicket_PLACING} {
+			phase := proto.Clone(tk.t).(*mmpb.MatchmakingTicket)
+			phase.State = st
+			if err := stream.Send(phase); err != nil {
+				return err
+			}
+			if err := sleepCtx(ctx, placeDelay); err != nil {
+				return err
+			}
+		}
 	}
 	done := proto.Clone(tk.t).(*mmpb.MatchmakingTicket)
 	done.State = mmpb.MatchmakingTicket_SUCCEEDED
@@ -412,19 +920,30 @@ func (g *sessionServer) sessionOf(gsid string) *mmpb.GameSession {
 	return g.sessions[gsid]
 }
 
-// CancelMatchmakingTicket forgets the ticket. A seat already taken is left to gamesync: the
-// player's session ends when its KeepUserSession stream does, as for any room.
+// CancelMatchmakingTicket forgets the ticket and wakes any waiting tracker with CANCELLED.
+// A seat already taken is left to gamesync: the player's session ends when its KeepUserSession
+// stream does, as for any room.
 func (m *matchmaker) CancelMatchmakingTicket(ctx context.Context, req *mmpb.CancelMatchmakingTicketRequest) (*emptypb.Empty, error) {
 	user, err := callerUser(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if m.owned(req.GetName(), lastSeg(user)) == nil {
+	id := lastSeg(req.GetName())
+	m.mu.Lock()
+	tk := m.tickets[id]
+	if tk == nil {
+		m.mu.Unlock()
+		return &emptypb.Empty{}, nil
+	}
+	if tk.owner != lastSeg(user) {
+		m.mu.Unlock()
 		return nil, status.Error(codes.PermissionDenied, "not the caller's ticket")
 	}
-	m.mu.Lock()
-	delete(m.tickets, lastSeg(req.GetName()))
+	m.removeWaitingLocked(tk)
+	tk.finishLocked(mmpb.MatchmakingTicket_CANCELLED)
+	delete(m.tickets, id)
 	m.mu.Unlock()
+	log.Printf("[MM] Matchmaker ticket %s cancelled by %s", redact.Seg(req.GetName()), redact.Seg(user))
 	return &emptypb.Empty{}, nil
 }
 

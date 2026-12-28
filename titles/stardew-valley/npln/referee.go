@@ -25,12 +25,27 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	commonpb "github.com/openpak/npln/proto/common"
 	"github.com/openpak/npln/redact"
 )
+
+// refereeReportGrace bounds how long the referee waits for the remaining active match players to
+// submit @@RefereeReport before publishing status=1 anyway (well inside Splatoon 3's ~30 s
+// post-match referee timeout).
+var refereeReportGrace = 3 * time.Second
+
+type pendingReport struct {
+	gsid        string
+	resultName  string
+	verdict     *commonpb.MapValue // first report's verdict, preserved across later reports
+	reporters   map[string]bool    // uss and uid values that have reported
+	reportCount int
+	timer       *time.Timer
+}
 
 // refereeKickoff moves the room's accepted verdicts (status -1) to kickoff (status 0) once a
 // console has written its @@Profile, the step the game takes after seeing -1. Caller holds g.mu.
@@ -192,9 +207,97 @@ func (g *gamesyncServer) refereeTeams(gsid string, out map[string]*commonpb.Valu
 	return &commonpb.Value{ValueType: &commonpb.Value_MapValue{MapValue: &commonpb.MapValue{Fields: m}}}
 }
 
+// expectedReportersLocked returns the currently connected participants expected to submit
+// @@RefereeReport for resultName: the active participants named in the match's @@RefereeResult
+// `users` list (so Private Battle spectators and disconnected players do not block quorum),
+// falling back to all connected room participants when `users` is absent or unmatched.
+// Caller holds g.mu.
+func (g *gamesyncServer) expectedReportersLocked(gsid, resultName string) []*gsSession {
+	parts := g.participantsLocked(gsid)
+	if len(parts) == 0 {
+		return nil
+	}
+	if prev := g.store[gsid+"|"+resultName]; prev != nil {
+		if users := prev.GetFields()["users"].GetArrayValue().GetValues(); len(users) > 0 {
+			want := make(map[string]bool, len(users))
+			for _, u := range users {
+				if s := u.GetStringValue(); s != "" {
+					want[s] = true
+				}
+			}
+			var filtered []*gsSession
+			for _, p := range parts {
+				if want[p.uss] || (p.uid != "" && want[p.uid]) {
+					filtered = append(filtered, p)
+				}
+			}
+			if len(filtered) > 0 {
+				return filtered
+			}
+		}
+	}
+	return parts
+}
+
+func (g *gamesyncServer) allReportedLocked(pr *pendingReport) bool {
+	for _, p := range g.expectedReportersLocked(pr.gsid, pr.resultName) {
+		if !pr.reporters[p.uss] && (p.uid == "" || !pr.reporters[p.uid]) {
+			return false
+		}
+	}
+	return true
+}
+
+// finalizeReportLocked commits and delivers a pending status=1 verdict once all active match
+// players have reported (or the grace timer fires). Caller holds g.mu.
+func (g *gamesyncServer) finalizeReportLocked(key string) {
+	pr := g.reports[key]
+	if pr == nil {
+		return
+	}
+	if pr.timer != nil {
+		pr.timer.Stop()
+		pr.timer = nil
+	}
+	delete(g.reports, key)
+	if prev := g.store[key]; prev != nil && prev.GetFields()["status"].GetIntegerValue() == 1 {
+		return
+	}
+	g.store[key] = pr.verdict
+	g.deliver(pr.gsid, pr.resultName, "UPDATED", pr.verdict)
+	log.Printf("[GS] referee verdict room=%s %s status=1 fields=%d reports=%d", redact.Tag(pr.gsid), nameShape(pr.resultName), len(pr.verdict.GetFields()), pr.reportCount)
+	if cb := titleOptions.OnRefereeVerdict; cb != nil {
+		reqID := pr.verdict.GetFields()["request_id"].GetStringValue()
+		if clone, ok := proto.Clone(pr.verdict).(*commonpb.MapValue); ok {
+			go cb(pr.gsid, reqID, clone)
+		}
+	}
+}
+
+// recheckPendingReportsLocked finalizes any pending report in gsid whose remaining unreported
+// player just disconnected. Caller holds g.mu.
+func (g *gamesyncServer) recheckPendingReportsLocked(gsid string) {
+	if gsid == "" || len(g.reports) == 0 {
+		return
+	}
+	var ready []string
+	for k, pr := range g.reports {
+		if pr.gsid == gsid && g.allReportedLocked(pr) {
+			ready = append(ready, k)
+		}
+	}
+	for _, k := range ready {
+		g.finalizeReportLocked(k)
+	}
+}
+
 // publishVerdict stores and delivers the verdict for a written document, if it is a referee
 // request or report. Caller holds g.mu.
 func (g *gamesyncServer) publishVerdict(gsid, name string, written *commonpb.MapValue) {
+	g.publishVerdictFrom(gsid, name, written, "")
+}
+
+func (g *gamesyncServer) publishVerdictFrom(gsid, name string, written *commonpb.MapValue, callerUss string) {
 	if !titleOptions.Referee || gsid == "" || len(g.participantsLocked(gsid)) == 0 {
 		return
 	}
@@ -206,21 +309,75 @@ func (g *gamesyncServer) publishVerdict(gsid, name string, written *commonpb.Map
 	if v == nil {
 		return
 	}
+	key := gsid + "|" + resultName
 	if strings.Contains(name, "@@RefereeReport/") {
-		if prev := g.store[gsid+"|"+resultName]; prev != nil && prev.GetFields()["status"].GetIntegerValue() == 1 {
+		reporter, _ := refereeDocUser(name)
+		targetUss := callerUss
+		if targetUss == "" {
+			targetUss = reporter
+		}
+		if prev := g.store[key]; prev != nil && prev.GetFields()["status"].GetIntegerValue() == 1 {
+			// A straggler submitted its report after the grace timer already finalized status=1:
+			// keep the finalized verdict immutable and avoid re-firing OnRefereeVerdict, but
+			// re-deliver status=1 to the straggler so it exits WaitRefereeResult cleanly instead
+			// of timing out ~30 s later with a communication error.
+			g.deliverTo(gsid, targetUss, resultName, "UPDATED", prev)
+			log.Printf("[GS] referee late report room=%s %s -> re-delivered status=1 to %s", redact.Tag(gsid), nameShape(resultName), redact.Tag(targetUss))
 			return
 		}
+		if g.reports == nil {
+			g.reports = map[string]*pendingReport{}
+		}
+		pr := g.reports[key]
+		if pr == nil {
+			log.Printf("[GS] referee request %s users=%s teams=%s", nameShape(name), valueShape(written.GetFields()["users"]), valueShape(written.GetFields()["teams"]))
+			pr = &pendingReport{
+				gsid:       gsid,
+				resultName: resultName,
+				verdict:    v,
+				reporters:  map[string]bool{},
+			}
+			g.reports[key] = pr
+		}
+		newReporter := false
+		if targetUss != "" {
+			if !pr.reporters[targetUss] {
+				newReporter = true
+			}
+			pr.reporters[targetUss] = true
+			if s := g.sess[targetUss]; s != nil && s.uid != "" {
+				pr.reporters[s.uid] = true
+			}
+		}
+		if reporter != "" {
+			if !pr.reporters[reporter] {
+				newReporter = true
+			}
+			pr.reporters[reporter] = true
+		}
+		if newReporter {
+			pr.reportCount++
+		}
+		if g.allReportedLocked(pr) || refereeReportGrace <= 0 {
+			g.finalizeReportLocked(key)
+			return
+		}
+		if pr.timer == nil {
+			expected := len(g.expectedReportersLocked(gsid, resultName))
+			log.Printf("[GS] referee report queued room=%s %s (waiting for remaining players, expected=%d, grace=%s)", redact.Tag(gsid), nameShape(resultName), expected, refereeReportGrace)
+			grace := refereeReportGrace
+			pr.timer = time.AfterFunc(grace, func() {
+				g.mu.Lock()
+				g.finalizeReportLocked(key)
+				g.mu.Unlock()
+			})
+		}
+		return
 	}
 	log.Printf("[GS] referee request %s users=%s teams=%s", nameShape(name), valueShape(written.GetFields()["users"]), valueShape(written.GetFields()["teams"]))
-	g.store[gsid+"|"+resultName] = v
+	g.store[key] = v
 	g.deliver(gsid, resultName, "UPDATED", v)
 	log.Printf("[GS] referee verdict room=%s %s status=%d fields=%d", redact.Tag(gsid), nameShape(resultName), v.GetFields()["status"].GetIntegerValue(), len(v.GetFields()))
-	if cb := titleOptions.OnRefereeVerdict; cb != nil && v.GetFields()["status"].GetIntegerValue() == 1 {
-		reqID := v.GetFields()["request_id"].GetStringValue()
-		if clone, ok := proto.Clone(v).(*commonpb.MapValue); ok {
-			go cb(gsid, reqID, clone)
-		}
-	}
 }
 
 // nameShape is a document or collection name for the log with every id-like segment (one holding

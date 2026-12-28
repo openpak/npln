@@ -17,11 +17,14 @@ Splatoon 3 v12.0.1 across `nn.npln.auth.v1.Auth`, `nn.npln.auth.v1.UserService`,
 deduplicated `IkasuDocument` "Fresh!" votes), `nn.npln.toyohr.v1.CloudSave`, `UserScreening`,
 `LobbyMessaging`, `nn.npln.ugcstore.v1.Ugcstore` (`RunQuery`, `IssueAttachmentUri`, `BulkIssueAttachmentUri`,
 short aliases, `ReadMask`) & `Screening`, `nn.npln.leaderboard.v1.LeaderboardService`, and
-`nn.npln.globalcounter.v1.GlobalCounterService`. Matchmaking (8-player VS/Anarchy/X/Fest/Challenge,
-4-player Co-op, 10-player Private, 2-player Tableturf, `IssueUserDelegationToken` &
+`nn.npln.globalcounter.v1.GlobalCounterService`. Matchmaking (full-match queueing via `WaitForFullMatch`
+holding tickets in `SEARCHING` until 8-player VS/Anarchy/X/Fest/Challenge, 4-player Co-op, or
+2-player Tableturf lobbies or `Backfill` seats fill, timing out after 400 s when unfulfilled; plus
+10-player Private, `IssueUserDelegationToken` &
 `IssueMatchmakingIdToken`, multi-user party tickets including X Battle Duo, `match_hash`/`x_rank_region`/`fest_id`/`tournament_id`
 pool separation, and title-version isolation), game sessions, gamesync, and `Referee` verdict dispatch
-(standard 4v4, Tricolor 2/4/2, and Co-op team1) are handled by the shared NPLN layer.
+(standard 4v4, Tricolor 2/4/2, and Co-op team1, waiting for active match players' `@@RefereeReport`
+quorum with a 3 s grace timer and late-reporter re-delivery) are handled by the shared NPLN layer.
 
 What the title actually requires is now documented rather than guessed:
 [`docs/design.md`](docs/design.md) is the plan, [`docs/provenance.md`](docs/provenance.md) is the
@@ -105,15 +108,23 @@ attachment uploads (`/_openpak/s3/<token>`) and downloads (`/_openpak/s3/dl/<tok
 minted by `IssueAttachmentUri` / `BulkIssueAttachmentUri`) work end to end. Keep that
 listener private. The console uses the existing retail share hostname for both.
 
-The title accepts non-resumable uploads up to 256 KiB. URLs expire after five
+The title accepts non-resumable uploads up to 256 KiB (and locker documents up to
+512 KiB, capped at 64 live `lockerPosts` documents per player). URLs expire after five
 minutes. A successful document commit consumes the URL and saves the attachment
 with the player's UGC data. Pending uploads are lost on restart. Attachment
 storage is limited to 2 MiB per player and 64 MiB per store. Plaza collections
 (`picturePosts`, `deckPosts`, `lockerPosts`, `photoPosts`) use a UUID in place of a
 user path; the first successful write binds the document to its creator. Only that
-account may import its upload or modify the document. `Locker` and `Canola` index
-registered documents persistently, prioritize friends and exclude blocked users on
-`SelectDocuments`, and mirror deduplicated `IkasuDocument` ("Fresh!") counts onto the
+account may upload/set an attachment or modify the document. Commits to `lockerPosts/<uuid>`
+stamp `UID`, `__report_npln_user_id`, and `CreateTime` server-side and stay unpublished until
+`Locker/RegisterDocument` publishes them and refreshes `update_time`. `Ugcstore` and `Locker`
+always normalize `tenants/current/...` to the concrete tenant (`tenants/t-dce9377b-lp1/...`) in
+responses. `Locker/SelectDocuments` implements the 32-slot positional `Normal3` layout (slot `0`
+caller's newest published locker, `1..4` `params["UIDs"]`, `5..15` `params["UIDsInOrder"]`,
+`16..31` remaining newest published lockers, empty `Document{}` for unfilled slots, deduplicated
+per owner `UID`), legacy `UIDsInOrder`, and default (up to 31 newest other players' lockers),
+while `Canola` and `photoPosts` index registered documents persistently, prioritize friends,
+and exclude blocked users; `IkasuDocument` mirrors deduplicated ("Fresh!") counts onto the
 live UGC document.
 `Replay` mints deterministic 16-character `R...` replay codes and serves
 `ResolveReplayCode` and `FulfillReservations`. Erasing an account removes its posts,
