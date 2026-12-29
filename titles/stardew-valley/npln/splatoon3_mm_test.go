@@ -333,10 +333,13 @@ func TestRefereeTricolorAndCoopTeams(t *testing.T) {
 
 func TestSplatoon3WaitForFullMatch(t *testing.T) {
 	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
-	oldOpts, oldDelay, oldTimeout := titleOptions, placeDelay, matchQueueTimeout
+	oldOpts, oldDelay, oldTimeout, oldMargin := titleOptions, placeDelay, matchQueueTimeout, matchDeadlineMargin
 	defer func() {
-		titleOptions, placeDelay, matchQueueTimeout = oldOpts, oldDelay, oldTimeout
+		titleOptions, placeDelay, matchQueueTimeout, matchDeadlineMargin = oldOpts, oldDelay, oldTimeout, oldMargin
 	}()
+	if oldTimeout <= 0 || oldTimeout >= 210*time.Second {
+		t.Fatalf("default matchQueueTimeout=%s must be positive and below Splatoon 3's ~210s client stream deadline", oldTimeout)
+	}
 	titleOptions = Options{ConfigProperties: true, Matchmaker: true, WaitForFullMatch: true}
 	placeDelay = 0
 
@@ -360,6 +363,29 @@ func TestSplatoon3WaitForFullMatch(t *testing.T) {
 		}
 		if len(g.sessions) != 0 {
 			t.Fatalf("solo timeout leaked %d session(s)", len(g.sessions))
+		}
+	})
+
+	// 1b. Incoming gRPC call deadline shorter than matchQueueTimeout still delivers TIMED_OUT
+	// cleanly ahead of the client deadline instead of failing with DeadlineExceeded / RST_STREAM.
+	t.Run("ClientDeadlineCapsTimeout", func(t *testing.T) {
+		matchQueueTimeout = 5 * time.Second
+		matchDeadlineMargin = 25 * time.Millisecond
+		g := newSessionServer()
+		m := newMatchmaker(g)
+		ctx, cancel := context.WithTimeout(bearerCtx(2, "u-solo-deadline"), 70*time.Millisecond)
+		defer cancel()
+		tk, err := m.CreateMatchmakingTicket(ctx, mmTicketReq("regular_match_config", map[string]string{"game_mode": "Regular"}))
+		if err != nil {
+			t.Fatalf("CreateMatchmakingTicket: %v", err)
+		}
+		st := newFakeStream[mmpb.MatchmakingTicket](ctx)
+		if err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tk.GetName()}, st); err != nil {
+			t.Fatalf("TrackMatchmakingTicket returned error instead of clean TIMED_OUT: %v", err)
+		}
+		got := st.got()
+		if len(got) != 2 || got[0].GetState() != mmpb.MatchmakingTicket_SEARCHING || got[1].GetState() != mmpb.MatchmakingTicket_TIMED_OUT {
+			t.Fatalf("deadline-capped timeout states = %v, want [SEARCHING, TIMED_OUT]", got)
 		}
 	})
 

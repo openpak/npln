@@ -36,8 +36,31 @@ import (
 var placeDelay = 300 * time.Millisecond
 
 // matchQueueTimeout caps how long a ticket stays in SEARCHING under WaitForFullMatch before
-// transitioning to TIMED_OUT ("Not enough players"). Matches Splatoon 3's ~400 s search window.
-var matchQueueTimeout = 400 * time.Second
+// transitioning to TIMED_OUT ("Not enough players"). Must stay below Splatoon 3's ~210 s
+// TrackMatchmakingTicket client stream deadline so the server delivers TIMED_OUT cleanly
+// instead of the client cancelling with RST_STREAM (twice, ~420 s) and raising 2321-4992.
+var matchQueueTimeout = 180 * time.Second
+
+// matchDeadlineMargin is how far ahead of an incoming gRPC call deadline (grpc-timeout)
+// TrackMatchmakingTicket emits TIMED_OUT so the client receives a clean terminal state
+// before its own deadline cancels the stream.
+var matchDeadlineMargin = 10 * time.Second
+
+func effectiveQueueTimeout(ctx context.Context) (time.Duration, time.Duration) {
+	wait := matchQueueTimeout
+	var rem time.Duration
+	if deadline, ok := ctx.Deadline(); ok {
+		rem = time.Until(deadline)
+		if rem > matchDeadlineMargin {
+			if capped := rem - matchDeadlineMargin; wait <= 0 || capped < wait {
+				wait = capped
+			}
+		} else if rem > 0 && (wait <= 0 || rem/2 < wait) {
+			wait = rem / 2
+		}
+	}
+	return wait, rem
+}
 
 type mmTicket struct {
 	t         *mmpb.MatchmakingTicket // as created: SEARCHING, concrete user definitions
@@ -789,10 +812,12 @@ func (m *matchmaker) TrackMatchmakingTicket(req *mmpb.TrackMatchmakingTicketRequ
 		}
 		var timerC <-chan time.Time
 		var timer *time.Timer
-		if matchQueueTimeout > 0 {
-			timer = time.NewTimer(matchQueueTimeout)
+		waitTimeout, ctxRem := effectiveQueueTimeout(ctx)
+		if waitTimeout > 0 {
+			timer = time.NewTimer(waitTimeout)
 			timerC = timer.C
 		}
+		log.Printf("[MM] Matchmaker ticket %s waiting in SEARCHING (timeout=%s ctx_deadline=%s)", redact.Seg(tk.t.Name), waitTimeout.Round(time.Millisecond), ctxRem.Round(time.Millisecond))
 		var finalState mmpb.MatchmakingTicket_State
 		select {
 		case <-tk.ready:

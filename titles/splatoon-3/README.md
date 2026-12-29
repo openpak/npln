@@ -19,7 +19,8 @@ deduplicated `IkasuDocument` "Fresh!" votes), `nn.npln.toyohr.v1.CloudSave`, `Us
 short aliases, `ReadMask`) & `Screening`, `nn.npln.leaderboard.v1.LeaderboardService`, and
 `nn.npln.globalcounter.v1.GlobalCounterService`. Matchmaking (full-match queueing via `WaitForFullMatch`
 holding tickets in `SEARCHING` until 8-player VS/Anarchy/X/Fest/Challenge, 4-player Co-op, or
-2-player Tableturf lobbies or `Backfill` seats fill, timing out after 400 s when unfulfilled; plus
+2-player Tableturf lobbies or `Backfill` seats fill, timing out cleanly with `TIMED_OUT` after
+180 s (or 10 s ahead of a shorter incoming `grpc-timeout` deadline) when unfulfilled; plus
 10-player Private, `IssueUserDelegationToken` &
 `IssueMatchmakingIdToken`, multi-user party tickets including X Battle Duo, `match_hash`/`x_rank_region`/`fest_id`/`tournament_id`
 pool separation, and title-version isolation), game sessions, gamesync, and `Referee` verdict dispatch
