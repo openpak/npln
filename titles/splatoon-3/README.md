@@ -19,7 +19,8 @@ deduplicated `IkasuDocument` "Fresh!" votes), `nn.npln.toyohr.v1.CloudSave`, `Us
 short aliases, `ReadMask`) & `Screening`, `nn.npln.leaderboard.v1.LeaderboardService`, and
 `nn.npln.globalcounter.v1.GlobalCounterService`. Matchmaking (full-match queueing via `WaitForFullMatch`
 holding tickets in `SEARCHING` until 8-player VS/Anarchy/X/Fest/Challenge, 4-player Co-op, or
-2-player Tableturf lobbies or `Backfill` seats fill, timing out cleanly with `TIMED_OUT` after
+2-player Tableturf lobbies or `Backfill` seats fill, with optional 1–3 player Salmon Run partial-fill
+fallback after `NPLN_COOP_PARTIAL_WAIT` (default `45s`), timing out cleanly with `TIMED_OUT` after
 180 s (or 10 s ahead of a shorter incoming `grpc-timeout` deadline) when unfulfilled; plus
 10-player Private, `IssueUserDelegationToken` &
 `IssueMatchmakingIdToken`, multi-user party tickets including X Battle Duo, `match_hash`/`x_rank_region`/`fest_id`/`tournament_id`
@@ -67,6 +68,7 @@ your own file if you hold a real one.
 | `NPLN_S3_UNLOCK_PRIVATE` | default `true` (`0`/`false`/`off` disables): sets `LobbyVersus.IsWatchedAfterFirstBattle = true` on `CloudSave` create/read/write so Level 1 accounts can enter Private Battles without completing an 8-player public Turf War match first |
 | `NPLN_S3_STARTER_LEVEL` | starter minimum player level (`1`–`10`, default `4` — unlocks Salmon Run, shops, Catalog, Lockers, and Murch; set `1`/`0`/`off` to disable): when `> 1`, raises 0-indexed `PlayerRank` to `level - 1`, resets `PlayerRankExp` to `0`, adds the matching `WeaponLicense` delta, and sets `LobbyVersus.IsWatchedUnlockBankaraMatch = true` when `>= 10` (never downgrades higher-level saves) |
 | `NPLN_S3_PRIVATE_XP` | default `true` (`0`/`false`/`no`/`off` disables): controls whether server-side `CloudSave` accepts reward progression (`PlayerRank`, `PlayerRankExp`, `WeaponLicense`, `Money`, `HaveWeaponMap`, `HaveGear*Map`, `Season`) on `VersusReward` writes with `MatchMode = 5` (Private Battle), acting as an instant server-side kill switch for the client-side Private Battle XP patch |
+| `NPLN_COOP_PARTIAL_WAIT` | default `45s` (`0`/`false`/`no`/`off` disables): how long public Salmon Run (`coop_*`, excluding private rooms) waits for 4 players under `WaitForFullMatch` before launching a version-isolated 1–3 player shift. Public VS modes always require 8 players |
 
 Auth flow: the game sends its BAAS id_token; the `openpak` claim inside it was signed by nx-baas. This
 server POSTs that claim to `/internal/switch/identity`, gets back `{pid, baas_user_id, nickname,

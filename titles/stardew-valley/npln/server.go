@@ -207,6 +207,11 @@ type Options struct {
 	// Splatoon 3 Versus, 4 for Salmon Run, 2 for Tableturf), rather than immediately returning
 	// SUCCEEDED with a 1-player session.
 	WaitForFullMatch bool
+	// CoopPartialWait, when positive alongside WaitForFullMatch, lets public Salmon Run
+	// (coop_*, excluding private configs) launch with 1..3 players once the oldest waiting
+	// ticket has waited this long without filling all 4 seats. Public Versus always waits
+	// for a full lobby.
+	CoopPartialWait time.Duration
 	Messaging        bool   // messaging.v1 Messaging (messaging.go)
 	UploadRelay      string // fixed title slug for bounded attachment uploads
 	UGC              bool   // ugcstore.v1 Ugcstore and Screening (ugcstore.go)

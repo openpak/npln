@@ -520,6 +520,28 @@ func (c *connTracer) HandleConn(_ context.Context, s stats.ConnStats) {
 // finished referee verdicts can report Splatfest join and match events.
 var s3Rewards *emit.Client
 
+// coopPartialWait returns how long Splatoon 3 Salmon Run (coop_*) queues wait
+// for a full 4-player lobby before launching with 1–3 players. Controlled by
+// NPLN_COOP_PARTIAL_WAIT (default 45s; 0/false/no/off disables partial starts).
+func coopPartialWait() time.Duration {
+	raw := strings.TrimSpace(os.Getenv("NPLN_COOP_PARTIAL_WAIT"))
+	if raw == "" {
+		return 45 * time.Second
+	}
+	switch strings.ToLower(raw) {
+	case "0", "false", "no", "off":
+		return 0
+	}
+	if d, err := time.ParseDuration(raw); err == nil && d >= 0 {
+		return d
+	}
+	if secs, err := strconv.Atoi(raw); err == nil && secs >= 0 {
+		return time.Duration(secs) * time.Second
+	}
+	log.Printf("[MM] invalid NPLN_COOP_PARTIAL_WAIT=%q, falling back to 45s", raw)
+	return 45 * time.Second
+}
+
 // NewServer wires the services we can answer. creds==nil gives plaintext h2c (behind a
 // TLS-terminating edge). rot==nil leaves the schedule service unregistered — the rest of the
 // server still works, and the game will report that stage information is unavailable.
@@ -551,7 +573,7 @@ func NewServer(creds credentials.TransportCredentials, rot *atomic.Pointer[rotat
 	// Splatoon 3 room (docs/provenance.md), hence ConfigProperties; Referee publishes the match verdicts.
 	s3Rewards = emit.FromEnv("npln-splatoon-3")
 	stardew.RegisterSessions(s, Tenant, stardew.Options{
-		ConfigProperties: true, Matchmaker: true, WaitForFullMatch: true, Referee: true, LatencyServers: latencyServers,
+		ConfigProperties: true, Matchmaker: true, WaitForFullMatch: true, CoopPartialWait: coopPartialWait(), Referee: true, LatencyServers: latencyServers,
 		// An online session (3 minutes together in a room or pool) is a Turf Session for rewards.
 		Rewards: s3Rewards, RewardsMetric: "turf_sessions.s3",
 		OnRefereeVerdict: func(_ string, reqID string, v *commonpb.MapValue) {

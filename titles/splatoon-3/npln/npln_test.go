@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/metadata"
 
@@ -104,4 +105,25 @@ func mustClaims(t *testing.T, tok string) map[string]any {
 		t.Fatalf("claims: %v", err)
 	}
 	return c
+}
+
+func TestCoopPartialWaitEnv(t *testing.T) {
+	cases := []struct {
+		env  string
+		want time.Duration
+	}{
+		{"", 45 * time.Second},
+		{"0", 0},
+		{"off", 0},
+		{"false", 0},
+		{"30s", 30 * time.Second},
+		{"60", 60 * time.Second},
+		{"invalid", 45 * time.Second},
+	}
+	for _, tc := range cases {
+		t.Setenv("NPLN_COOP_PARTIAL_WAIT", tc.env)
+		if got := coopPartialWait(); got != tc.want {
+			t.Fatalf("NPLN_COOP_PARTIAL_WAIT=%q -> %s, want %s", tc.env, got, tc.want)
+		}
+	}
 }

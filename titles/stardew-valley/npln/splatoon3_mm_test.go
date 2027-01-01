@@ -795,3 +795,163 @@ func TestSplatoon3WaitForFullMatch(t *testing.T) {
 		}
 	})
 }
+
+func TestSplatoon3CoopPartialWait(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	oldOpts, oldDelay, oldTimeout := titleOptions, placeDelay, matchQueueTimeout
+	defer func() {
+		titleOptions, placeDelay, matchQueueTimeout = oldOpts, oldDelay, oldTimeout
+	}()
+	placeDelay = 0
+	matchQueueTimeout = 5 * time.Second
+
+	// 1. Two Salmon Run players launch together into a shared 2/4 session after CoopPartialWait.
+	t.Run("TwoPlayerPartialLaunch", func(t *testing.T) {
+		titleOptions = Options{ConfigProperties: true, Matchmaker: true, WaitForFullMatch: true, CoopPartialWait: 60 * time.Millisecond}
+		g := newSessionServer()
+		m := newMatchmaker(g)
+
+		ctx1 := bearerCtx(601, "u-coop-p1")
+		ctx2 := bearerCtx(602, "u-coop-p2")
+		tk1, err := m.CreateMatchmakingTicket(ctx1, mmTicketReq("coop_regular_config", map[string]string{"shift_id": "partial-2"}))
+		if err != nil {
+			t.Fatalf("create 1: %v", err)
+		}
+		tk2, err := m.CreateMatchmakingTicket(ctx2, mmTicketReq("coop_regular_config", map[string]string{"shift_id": "partial-2"}))
+		if err != nil {
+			t.Fatalf("create 2: %v", err)
+		}
+		st1 := newFakeStream[mmpb.MatchmakingTicket](ctx1)
+		st2 := newFakeStream[mmpb.MatchmakingTicket](ctx2)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		errs := make(chan error, 2)
+		go func() {
+			defer wg.Done()
+			errs <- m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tk1.GetName()}, st1)
+		}()
+		go func() {
+			defer wg.Done()
+			errs <- m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tk2.GetName()}, st2)
+		}()
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatalf("track err: %v", err)
+			}
+		}
+		fin1 := st1.got()[len(st1.got())-1]
+		fin2 := st2.got()[len(st2.got())-1]
+		if fin1.GetState() != mmpb.MatchmakingTicket_SUCCEEDED || fin2.GetState() != mmpb.MatchmakingTicket_SUCCEEDED {
+			t.Fatalf("states = (%v, %v), want SUCCEEDED", fin1.GetState(), fin2.GetState())
+		}
+		if fin1.GetGameSession().GetName() != fin2.GetGameSession().GetName() {
+			t.Fatalf("players placed in different sessions: %s vs %s", fin1.GetGameSession().GetName(), fin2.GetGameSession().GetName())
+		}
+		if got := fin1.GetGameSession().GetCurrentParticipantCount(); got != 2 {
+			t.Fatalf("participant count = %d, want 2", got)
+		}
+		if got := fin1.GetGameSession().GetMaxParticipantCount(); got != 4 {
+			t.Fatalf("max participant count = %d, want 4", got)
+		}
+	})
+
+	// 2. Full 4-player Salmon Run still launches immediately without waiting for CoopPartialWait.
+	t.Run("FourPlayerImmediateLaunch", func(t *testing.T) {
+		titleOptions = Options{ConfigProperties: true, Matchmaker: true, WaitForFullMatch: true, CoopPartialWait: 10 * time.Second}
+		g := newSessionServer()
+		m := newMatchmaker(g)
+
+		start := time.Now()
+		var tks []*mmpb.MatchmakingTicket
+		for i := range 4 {
+			ctx := bearerCtx(uint64(610+i), fmt.Sprintf("u-coop-full-%d", i))
+			tk, err := m.CreateMatchmakingTicket(ctx, mmTicketReq("coop_bigrun_config", map[string]string{"shift_id": "full-4"}))
+			if err != nil {
+				t.Fatalf("create %d: %v", i, err)
+			}
+			tks = append(tks, tk)
+		}
+		st := newFakeStream[mmpb.MatchmakingTicket](bearerCtx(610, "u-coop-full-0"))
+		if err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tks[0].GetName()}, st); err != nil {
+			t.Fatalf("track: %v", err)
+		}
+		if elapsed := time.Since(start); elapsed > time.Second {
+			t.Fatalf("4-player coop waited %s instead of launching immediately", elapsed)
+		}
+		fin := st.got()[len(st.got())-1]
+		if fin.GetState() != mmpb.MatchmakingTicket_SUCCEEDED || fin.GetGameSession().GetCurrentParticipantCount() != 4 {
+			t.Fatalf("final = %v (%d/4)", fin.GetState(), fin.GetGameSession().GetCurrentParticipantCount())
+		}
+	})
+
+	// 3. Public Versus (regular_match_config) NEVER partial-fills even when CoopPartialWait is set.
+	t.Run("PublicVersusNeverPartialFills", func(t *testing.T) {
+		titleOptions = Options{ConfigProperties: true, Matchmaker: true, WaitForFullMatch: true, CoopPartialWait: 20 * time.Millisecond}
+		matchQueueTimeout = 80 * time.Millisecond
+		g := newSessionServer()
+		m := newMatchmaker(g)
+
+		ctx := bearerCtx(620, "u-vs-never-partial")
+		tk, err := m.CreateMatchmakingTicket(ctx, mmTicketReq("regular_match_config", map[string]string{"game_mode": "Regular"}))
+		if err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		st := newFakeStream[mmpb.MatchmakingTicket](ctx)
+		if err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tk.GetName()}, st); err != nil {
+			t.Fatalf("track: %v", err)
+		}
+		fin := st.got()[len(st.got())-1]
+		if fin.GetState() != mmpb.MatchmakingTicket_TIMED_OUT {
+			t.Fatalf("public VS final = %v, want TIMED_OUT", fin.GetState())
+		}
+	})
+
+	// 4. Version isolation is preserved during partial-fill launches.
+	t.Run("VersionIsolationPreserved", func(t *testing.T) {
+		titleOptions = Options{ConfigProperties: true, Matchmaker: true, WaitForFullMatch: true, CoopPartialWait: 40 * time.Millisecond}
+		matchQueueTimeout = 5 * time.Second
+		g := newSessionServer()
+		m := newMatchmaker(g)
+
+		appVersionByUID.Store("u-coop-v1", "002a0000")
+		appVersionByUID.Store("u-coop-v2", "002c0000")
+		defer func() {
+			appVersionByUID.Delete("u-coop-v1")
+			appVersionByUID.Delete("u-coop-v2")
+		}()
+
+		ctx1 := bearerCtx(630, "u-coop-v1")
+		ctx2 := bearerCtx(631, "u-coop-v2")
+		tk1, err := m.CreateMatchmakingTicket(ctx1, mmTicketReq("coop_regular_config", map[string]string{"shift_id": "ver"}))
+		if err != nil {
+			t.Fatalf("create 1: %v", err)
+		}
+		tk2, err := m.CreateMatchmakingTicket(ctx2, mmTicketReq("coop_regular_config", map[string]string{"shift_id": "ver"}))
+		if err != nil {
+			t.Fatalf("create 2: %v", err)
+		}
+		st1 := newFakeStream[mmpb.MatchmakingTicket](ctx1)
+		st2 := newFakeStream[mmpb.MatchmakingTicket](ctx2)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_ = m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tk1.GetName()}, st1)
+		}()
+		go func() {
+			defer wg.Done()
+			_ = m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{Name: tk2.GetName()}, st2)
+		}()
+		wg.Wait()
+		fin1 := st1.got()[len(st1.got())-1]
+		fin2 := st2.got()[len(st2.got())-1]
+		if fin1.GetState() != mmpb.MatchmakingTicket_SUCCEEDED || fin2.GetState() != mmpb.MatchmakingTicket_SUCCEEDED {
+			t.Fatalf("states = (%v, %v), want SUCCEEDED", fin1.GetState(), fin2.GetState())
+		}
+		if fin1.GetGameSession().GetName() == fin2.GetGameSession().GetName() {
+			t.Fatalf("incompatible versions merged into same partial coop session: %s", fin1.GetGameSession().GetName())
+		}
+	})
+}

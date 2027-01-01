@@ -13,6 +13,9 @@ of truth; this file is the readable summary.
 
 ## Unreleased
 
+- **Splatoon 3 Salmon Run (`coop_*`) low-population partial-fill fallback (`titles/stardew-valley/npln/`, `titles/splatoon-3/`, `openpak/prds#890`):**
+  - Added `Options.CoopPartialWait` to the shared NPLN `Matchmaker` (wired on `splatoon-3` via `NPLN_COOP_PARTIAL_WAIT`, default `45s`; `0`/`false`/`no`/`off` disables). When a public Salmon Run queue (`coop_regular_config`, `coop_bigrun_config`, `coop_team_contest_config`) has 1–3 players waiting for `CoopPartialWait` without filling all 4 seats, the matchmaker launches a version-isolated partial shift instead of timing out at `180 s`. Full 4-player shifts still launch immediately, and public Versus configs (`regular_match_config`, `bankara_*`, `x_match_*`, `fest_*`, `league_*`) continue to wait for all 8 players.
+
 - **Splatoon 3 Matchmaker queue timeout (`2321-4992` fix)** (`titles/stardew-valley/npln/`, `titles/splatoon-3/README.md`): lowered `matchQueueTimeout` from `400 s` to `180 s` and capped `TrackMatchmakingTicket` wait time `10 s` ahead of any shorter incoming `grpc-timeout` deadline. Splatoon 3's client cancels `TrackMatchmakingTicket` with HTTP/2 `RST_STREAM` after ~210 s, automatically retries once, and raises communication error `2321-4992` after ~420 s when no terminal `TIMED_OUT` arrives; emitting `TIMED_OUT` at 180 s ends unfulfilled queues cleanly before the client deadline.
 
 - **Splatoon 3 full-match matchmaking queue, Private Battle Referee quorum, and locker UGC fixes** (`titles/stardew-valley/npln/`, `titles/splatoon-3/npln/`):

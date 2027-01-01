@@ -88,21 +88,33 @@ func (t *mmTicket) finishLocked(st mmpb.MatchmakingTicket_State) {
 	}
 }
 
+type coopTimerEntry struct {
+	anchor *mmTicket
+	timer  *time.Timer
+}
+
 type matchmaker struct {
 	mmpb.UnimplementedMatchmakerServer
 	rooms *sessionServer
 
-	mu      sync.Mutex
-	tickets map[string]*mmTicket   // ticket id -> ticket
-	waiting map[string][]*mmTicket // poolKey -> FIFO queue of SEARCHING tickets (WaitForFullMatch)
+	mu         sync.Mutex
+	tickets    map[string]*mmTicket       // ticket id -> ticket
+	waiting    map[string][]*mmTicket     // poolKey -> FIFO queue of SEARCHING tickets (WaitForFullMatch)
+	coopTimers map[string]*coopTimerEntry // poolKey -> pending partial-fill timer for coop_*
 }
 
 func newMatchmaker(rooms *sessionServer) *matchmaker {
 	return &matchmaker{
-		rooms:   rooms,
-		tickets: map[string]*mmTicket{},
-		waiting: map[string][]*mmTicket{},
+		rooms:      rooms,
+		tickets:    map[string]*mmTicket{},
+		waiting:    map[string][]*mmTicket{},
+		coopTimers: map[string]*coopTimerEntry{},
 	}
+}
+
+func isPartialCoopConfig(cfg string) bool {
+	name := lastSeg(cfg)
+	return strings.HasPrefix(name, "coop_") && !strings.Contains(name, "private")
 }
 
 func strAttr(ud *mmpb.UserDefinition, k string) string {
@@ -364,8 +376,183 @@ func (m *matchmaker) removeWaitingLocked(tk *mmTicket) {
 			} else {
 				m.waiting[tk.key] = q
 			}
+			m.syncCoopTimerLocked(tk.key)
 			return
 		}
+	}
+}
+
+// syncCoopTimerLocked ensures a pool with waiting public coop_* tickets has a
+// partial-fill timer anchored to its oldest eligible ticket, and stops/clears
+// the timer once none remain. Caller holds m.mu.
+func (m *matchmaker) syncCoopTimerLocked(key string) {
+	if m.coopTimers == nil {
+		m.coopTimers = map[string]*coopTimerEntry{}
+	}
+	var oldest *mmTicket
+	if titleOptions.WaitForFullMatch && titleOptions.CoopPartialWait > 0 {
+		for _, tk := range m.waiting[key] {
+			if !tk.closed && tk.backfill == "" && isPartialCoopConfig(tk.t.GetMatchmakingConfig()) {
+				oldest = tk
+				break
+			}
+		}
+	}
+	cur := m.coopTimers[key]
+	if oldest == nil {
+		if cur != nil {
+			cur.timer.Stop()
+			delete(m.coopTimers, key)
+		}
+		return
+	}
+	if cur != nil && cur.anchor == oldest {
+		return
+	}
+	if cur != nil {
+		cur.timer.Stop()
+	}
+	wait := titleOptions.CoopPartialWait
+	if !oldest.createdAt.IsZero() {
+		if elapsed := time.Since(oldest.createdAt); elapsed >= wait {
+			wait = 0
+		} else {
+			wait -= elapsed
+		}
+	}
+	anchor := oldest
+	m.coopTimers[key] = &coopTimerEntry{
+		anchor: anchor,
+		timer: time.AfterFunc(wait, func() {
+			m.onCoopPartialTimer(key, anchor)
+		}),
+	}
+}
+
+func (m *matchmaker) onCoopPartialTimer(key string, anchor *mmTicket) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if cur := m.coopTimers[key]; cur != nil && cur.anchor == anchor {
+		delete(m.coopTimers, key)
+	}
+	if !titleOptions.WaitForFullMatch || titleOptions.CoopPartialWait <= 0 {
+		return
+	}
+	m.tryMatchLocked(key)
+	m.tryPartialCoopLocked(key, anchor)
+	m.syncCoopTimerLocked(key)
+}
+
+// pickPartialBatch chooses the greedy FIFO subset of candidates up to capacity,
+// starting with candidates[0], keeping all user IDs distinct.
+func pickPartialBatch(candidates []*mmTicket, capacity int32) []*mmTicket {
+	if capacity <= 0 || len(candidates) == 0 {
+		return nil
+	}
+	usedUIDs := map[string]bool{}
+	var chosen []*mmTicket
+	var count int32
+	for _, tk := range candidates {
+		uids := ticketUIDs(tk)
+		sz := int32(len(uids))
+		if sz == 0 || count+sz > capacity {
+			continue
+		}
+		clash := false
+		for _, u := range uids {
+			if usedUIDs[u] {
+				clash = true
+				break
+			}
+		}
+		if clash {
+			continue
+		}
+		for _, u := range uids {
+			usedUIDs[u] = true
+		}
+		chosen = append(chosen, tk)
+		count += sz
+		if count == capacity {
+			break
+		}
+	}
+	return chosen
+}
+
+// tryPartialCoopLocked forms partial 1..(capacity-1) matches for public coop_*
+// tickets that have waited at least CoopPartialWait. Caller holds m.mu.
+func (m *matchmaker) tryPartialCoopLocked(key string, firedAnchor *mmTicket) {
+	now := time.Now()
+	g := m.rooms
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	for {
+		var anchor *mmTicket
+		for _, tk := range m.waiting[key] {
+			if tk.closed || tk.backfill != "" || !isPartialCoopConfig(tk.t.GetMatchmakingConfig()) {
+				continue
+			}
+			if tk == firedAnchor || (!tk.createdAt.IsZero() && now.Sub(tk.createdAt) >= titleOptions.CoopPartialWait) {
+				anchor = tk
+				break
+			}
+		}
+		if anchor == nil {
+			break
+		}
+		var cands []*mmTicket
+		batchVer := anchor.version
+		for _, tk := range m.waiting[key] {
+			if tk.closed || tk.backfill != "" || !isPartialCoopConfig(tk.t.GetMatchmakingConfig()) {
+				continue
+			}
+			if tk.version != "" {
+				if batchVer == "" {
+					batchVer = tk.version
+				} else if tk.version != batchVer {
+					continue
+				}
+			}
+			cands = append(cands, tk)
+		}
+		target := anchor.capacity
+		if target <= 0 {
+			target = defaultMaxParticipants()
+		}
+		batch := pickPartialBatch(cands, target)
+		if len(batch) == 0 {
+			break
+		}
+		batchVer = ""
+		for _, tk := range batch {
+			if tk.version != "" {
+				batchVer = tk.version
+				break
+			}
+		}
+		lead := batch[0]
+		gsid := m.newPoolLocked(lead.tenant, lead.t, key, batchVer, lead.owner)
+		s := g.sessions[gsid]
+		for _, tk := range batch {
+			for _, memberUD := range tk.t.GetUserDefinitions() {
+				us := s.GetName() + "/userSessions/" + uuid4()
+				g.addMember(gsid, &mmpb.UserSession{
+					Name:        us,
+					User:        memberUD.GetUser(),
+					State:       mmpb.UserSession_ACTIVE,
+					Team:        memberUD.GetTeam(),
+					Attributes:  memberUD.GetAttributes(),
+					LatencyData: memberUD.GetLatencyData(),
+					CreateTime:  timestamppb.Now(),
+				})
+			}
+			m.removeWaitingLocked(tk)
+			tk.gsid = gsid
+			tk.finishLocked(mmpb.MatchmakingTicket_SUCCEEDED)
+		}
+		log.Printf("[MM] partial coop match formed session=%s config=%s (%d/%d from %d tickets)", redact.Tag(gsid), redact.Tag(lastSeg(lead.t.GetMatchmakingConfig())), len(g.members[gsid]), s.GetMaxParticipantCount(), len(batch))
 	}
 }
 
@@ -663,6 +850,7 @@ func (m *matchmaker) tryMatchLocked(key string) {
 		}
 		log.Printf("[MM] full match formed session=%s config=%s (%d/%d from %d tickets)", redact.Tag(gsid), redact.Tag(lastSeg(anchor.t.GetMatchmakingConfig())), len(g.members[gsid]), s.GetMaxParticipantCount(), len(batch))
 	}
+	m.syncCoopTimerLocked(key)
 }
 
 // place seats the ticket's player(s) in its pool: the session the caller already holds a seat in,
