@@ -765,7 +765,9 @@ func TestDefaultMaxParticipantsClosedAndPageSize(t *testing.T) {
 
 	g := newSessionServer()
 	hostCtx := bearerCtx(100, "u-hff-host")
-	intVal := func(n int64) *commonpb.Value { return &commonpb.Value{ValueType: &commonpb.Value_IntegerValue{IntegerValue: n}} }
+	intVal := func(n int64) *commonpb.Value {
+		return &commonpb.Value{ValueType: &commonpb.Value_IntegerValue{IntegerValue: n}}
+	}
 
 	tk, err := g.CreateGameSessionCreationTicket(hostCtx, &mmpb.CreateGameSessionCreationTicketRequest{
 		GameSessionCreationTicket: &mmpb.GameSessionCreationTicket{
@@ -844,5 +846,133 @@ func TestDefaultMaxParticipantsClosedAndPageSize(t *testing.T) {
 	searchReq.PageSize = 2
 	if q, err := g.QueryGameSessions(bearerCtx(109, "u-hff-p9"), searchReq); err != nil || len(q.GetGameSessions()) != 2 {
 		t.Fatalf("page_size=2 query returned %d sessions (err=%v), want 2", len(q.GetGameSessions()), err)
+	}
+}
+
+func TestJamboreeSearchWordAndCapacities(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	prevOpts, prevDelay := titleOptions, createTrackDelay
+	titleOptions = Options{ConfigProperties: true}
+	createTrackDelay = 0
+	t.Cleanup(func() { titleOptions, createTrackDelay = prevOpts, prevDelay })
+
+	for cfg, want := range map[string]int32{
+		"tenants/current/matchmakingConfigs/BqP1MatchmakingConfigs":      1,
+		"tenants/current/matchmakingConfigs/BqP2MatchmakingConfigs":      2,
+		"tenants/current/matchmakingConfigs/BqP4MatchmakingConfigs":      4,
+		"tenants/current/matchmakingConfigs/BqP4NoEasePaticipantConfigs": 4,
+		"tenants/current/matchmakingConfigs/BqP8MatchmakingConfigs":      8,
+		"tenants/current/matchmakingConfigs/BqP20MatchmakingConfigs":     20,
+	} {
+		if got := capacityFromConfig(cfg); got != want {
+			t.Errorf("capacityFromConfig(%q) = %d, want %d", cfg, got, want)
+		}
+	}
+
+	intVal := func(n int64) *commonpb.Value {
+		return &commonpb.Value{ValueType: &commonpb.Value_IntegerValue{IntegerValue: n}}
+	}
+	strVal := func(s string) *commonpb.Value {
+		return &commonpb.Value{ValueType: &commonpb.Value_StringValue{StringValue: s}}
+	}
+
+	g := newSessionServer()
+	host := bearerCtx(10, "u-jamb-host")
+	joiner := bearerCtx(11, "u-jamb-joiner")
+
+	// Normal Jamboree lobby omits searchWord (menu00::CreateSessionFiber::Update).
+	tk, err := g.CreateGameSessionCreationTicket(host, &mmpb.CreateGameSessionCreationTicketRequest{
+		GameSessionCreationTicket: &mmpb.GameSessionCreationTicket{
+			MatchmakingConfig: "tenants/current/matchmakingConfigs/BqP8MatchmakingConfigs",
+			UserDefinitions:   []*mmpb.UserDefinition{{User: "tenants/current/users/current"}},
+			GameSession: &mmpb.GameSession{
+				Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+					"_Bex_PropIsHost":      strVal("1"),
+					"_Bex_PropIsVoiceChat": intVal(0),
+					"gameMode":             intVal(4),
+				}},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	gs := g.tickets[lastSeg(tk.GetName())].GetGameSession()
+	if gs.GetMaxParticipantCount() != 8 {
+		t.Fatalf("BqP8MatchmakingConfigs MaxParticipantCount=%d, want 8", gs.GetMaxParticipantCount())
+	}
+
+	// Mint room code via CreateGameSessionShortAlias and resolve it.
+	alias, err := g.CreateGameSessionShortAlias(host, &mmpb.CreateGameSessionShortAliasRequest{
+		GameSessionShortAlias: &mmpb.GameSessionShortAlias{GameSession: gs.GetName()},
+	})
+	if err != nil {
+		t.Fatalf("create short alias: %v", err)
+	}
+	resolved, err := g.GetGameSessionShortAlias(joiner, &mmpb.GetGameSessionShortAliasRequest{
+		Name: "tenants/current/GameSessionShortAliases/" + lastSeg(alias.GetName()),
+	})
+	if err != nil || resolved.GetGameSession() != gs.GetName() {
+		t.Fatalf("resolve alias: %v, %v", resolved, err)
+	}
+
+	// Both Friend lobby search (users=[host]) and Room-code search (users=[]) send
+	// properties={gameMode: 4, searchWord: ""}. Missing searchWord on the session must match "".
+	for _, users := range [][]string{{"tenants/current/users/u-jamb-host"}, nil} {
+		q, err := g.QueryGameSessions(joiner, &mmpb.QueryGameSessionsRequest{
+			GameSessionSearchConfig: "tenants/current/gameSessionSearchConfigs/BqGameSessionSearchConfigs",
+			Users:                   users,
+			Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+				"gameMode":   intVal(4),
+				"searchWord": strVal(""),
+			}},
+		})
+		if err != nil || len(q.GetGameSessions()) != 1 || q.GetGameSessions()[0].GetName() != gs.GetName() {
+			t.Fatalf("QueryGameSessions(users=%v) got len=%d err=%v, want 1", users, len(q.GetGameSessions()), err)
+		}
+	}
+
+	// Wrong gameMode still rejects.
+	if q, err := g.QueryGameSessions(joiner, &mmpb.QueryGameSessionsRequest{
+		GameSessionSearchConfig: "tenants/current/gameSessionSearchConfigs/BqGameSessionSearchConfigs",
+		Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"gameMode":   intVal(9),
+			"searchWord": strVal(""),
+		}},
+	}); err != nil || len(q.GetGameSessions()) != 0 {
+		t.Fatalf("wrong gameMode matched: len=%d err=%v", len(q.GetGameSessions()), err)
+	}
+
+	// Non-empty searchWord query must NOT match a session without searchWord.
+	if q, err := g.QueryGameSessions(joiner, &mmpb.QueryGameSessionsRequest{
+		GameSessionSearchConfig: "tenants/current/gameSessionSearchConfigs/BqGameSessionSearchConfigs",
+		Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"gameMode":   intVal(4),
+			"searchWord": strVal("SECRET"),
+		}},
+	}); err != nil || len(q.GetGameSessions()) != 0 {
+		t.Fatalf("non-empty searchWord matched absent key: len=%d err=%v", len(q.GetGameSessions()), err)
+	}
+
+	// A session that explicitly sets a non-empty searchWord (e.g. RecreateSessionFiber) must
+	// NOT match an empty searchWord="" query, and MUST match the exact secret word.
+	g.sessions[lastSeg(gs.GetName())].Properties.Fields["searchWord"] = strVal("SECRET")
+	if q, err := g.QueryGameSessions(joiner, &mmpb.QueryGameSessionsRequest{
+		GameSessionSearchConfig: "tenants/current/gameSessionSearchConfigs/BqGameSessionSearchConfigs",
+		Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"gameMode":   intVal(4),
+			"searchWord": strVal(""),
+		}},
+	}); err != nil || len(q.GetGameSessions()) != 0 {
+		t.Fatalf("empty searchWord matched private searchWord session: len=%d err=%v", len(q.GetGameSessions()), err)
+	}
+	if q, err := g.QueryGameSessions(joiner, &mmpb.QueryGameSessionsRequest{
+		GameSessionSearchConfig: "tenants/current/gameSessionSearchConfigs/BqGameSessionSearchConfigs",
+		Properties: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+			"gameMode":   intVal(4),
+			"searchWord": strVal("SECRET"),
+		}},
+	}); err != nil || len(q.GetGameSessions()) != 1 {
+		t.Fatalf("exact searchWord did not match: len=%d err=%v", len(q.GetGameSessions()), err)
 	}
 }

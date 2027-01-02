@@ -352,11 +352,12 @@ func poolKey(t *mmpb.MatchmakingTicket) string {
 		lastSeg(strAttr(ud, "FriendGameSessionId")),
 	}
 	// Scope Splatoon 3 queues by its binary-verified ticket attributes (match_hash, x_rank_region,
-	// fest_id, tournament_id) as well as mode/rule/shift/fest_region when supplied, so players
-	// queueing into different rotations, X divisions/regions, shifts, or Splatfests do not collide.
+	// fest_id, tournament_id) as well as mode/rule/shift/fest_region when supplied, and scope
+	// Super Mario Party Jamboree random matchmaking by gameMode (matching00.nro) without splitting
+	// on udemae rank, so players queueing into different modes/rotations do not collide.
 	for _, k := range []string{
 		"match_hash", "x_rank_region", "fest_id", "tournament_id",
-		"game_mode", "game_rule", "fest_region", "shift_id", "league_part_id",
+		"game_mode", "gameMode", "game_rule", "fest_region", "shift_id", "league_part_id",
 	} {
 		if v := attrKey(ud, k); v != "" {
 			parts = append(parts, k+"="+v)

@@ -10,17 +10,23 @@ Stardew Valley and Splatoon 3 use instead of NEX.
 - Services beyond Stardew's set are opt-in per title through `npln.Options`: `Matchmaker`
   (matchmaking.v1 ticket pools and friend pools), `Messaging` (messaging.v1), `UGC`
   (ugcstore.v1 Ugcstore and Screening) and `Hydro` (hydro.v1 Datastore). Wonder and Peace Walker
-  take all four. Pokémon Scarlet and Violet and Super Mario Party Jamboree enable UGC
-  for document access after sign-in, and Super Mario Party Jamboree also enables
-  `ConfigProperties`.
+  take all four. Pokémon Scarlet and Violet enables UGC for document access after sign-in, and
+  Super Mario Party Jamboree enables `ConfigProperties`, `Matchmaker`, `UGC` (with attachment
+  uploads), plus `nn.npln.leaderboard.v1.LeaderboardService` (`UpdateHolder`, `RegisterScore`,
+  `BrowseLeaderboard`, backed by Postgres `npln.blobs` with file fallback and account erasure).
   `ConfigProperties` stamps `_BaseConfigName` and `_AliasSuffix` on created sessions
   (updating `_AliasSuffix` when `CreateGameSessionShortAlias` mints a room code,
   preserving both keys across `SyncGameSession` updates that omit them, and normalizing
   `GetGameSessionShortAlias` to the concrete tenant name), and makes gamesync's `mcn`
   the session's own config name; titles without it keep Stardew's `Farm4Player`.
-  `QueryGameSessions` treats both empty values and `NullValue` properties as wildcards,
-  supports `ArrayValue` scalar membership queries, and logs zero-PII property schema
-  mismatch diagnostics when active sessions yield zero matches.
+  `QueryGameSessions` treats empty values and `NullValue` properties as wildcards, matches
+  empty `StringValue("")` filters against absent session keys (as required by Jamboree's
+  `BqGameSessionSearchConfigs` sending `searchWord=""` while newly created sessions omit
+  `searchWord` unless stamped by `AllowReentry`/`RecreateSessionFiber`), supports `ArrayValue`
+  scalar membership queries, and logs zero-PII property schema mismatch diagnostics when
+  active sessions yield zero matches. `capacityFromConfig` also honors Jamboree's binary-verified
+  `BqP{1,2,4,8,20}MatchmakingConfigs` and `BqP4NoEasePaticipantConfigs` capacities, and
+  `Matchmaker` scopes pools by `gameMode` without splitting on `udemae` rank.
   `IndexedSessionProperties` adapts `QueryGameSessions` for titles whose sessions store
   attributes under numeric keys while querying with named search parameters: shared keys
   present on the session still match strictly, unmapped named keys are skipped, `Lobby*`

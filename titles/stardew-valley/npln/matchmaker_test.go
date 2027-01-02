@@ -214,3 +214,62 @@ func TestCallerFirstGameSync(t *testing.T) {
 		}
 	}
 }
+
+func TestJamboreeMatchmakerGameModePoolAndCapacity(t *testing.T) {
+	t.Setenv("NPLN_JWT_KEY", t.TempDir()+"/k.pem")
+	oldOpts, oldDelay := titleOptions, placeDelay
+	defer func() { titleOptions, placeDelay = oldOpts, oldDelay }()
+	titleOptions = Options{ConfigProperties: true, Matchmaker: true}
+	placeDelay = 0
+
+	intVal := func(n int64) *commonpb.Value {
+		return &commonpb.Value{ValueType: &commonpb.Value_IntegerValue{IntegerValue: n}}
+	}
+	rooms := newSessionServer()
+	m := newMatchmaker(rooms)
+
+	submit := func(pid uint64, uid, cfg string, gameMode, udemae int64) *mmpb.MatchmakingTicket {
+		t.Helper()
+		ctx := bearerCtx(pid, uid)
+		tk, err := m.CreateMatchmakingTicket(ctx, &mmpb.CreateMatchmakingTicketRequest{
+			MatchmakingTicket: &mmpb.MatchmakingTicket{
+				MatchmakingConfig: "tenants/current/matchmakingConfigs/" + cfg,
+				UserDefinitions: []*mmpb.UserDefinition{{
+					User: "tenants/current/users/current",
+					Attributes: &commonpb.MapValue{Fields: map[string]*commonpb.Value{
+						"gameMode": intVal(gameMode),
+						"udemae":   intVal(udemae),
+					}},
+				}},
+			},
+		})
+		if err != nil {
+			t.Fatalf("CreateMatchmakingTicket(%s): %v", uid, err)
+		}
+		rec := newFakeStream[mmpb.MatchmakingTicket](ctx)
+		if err := m.TrackMatchmakingTicket(&mmpb.TrackMatchmakingTicketRequest{
+			Name:                tk.GetName(),
+			IncludeIdTokenUsers: []string{"tenants/current/users/current"},
+		}, rec); err != nil {
+			t.Fatalf("TrackMatchmakingTicket(%s): %v", uid, err)
+		}
+		got := rec.got()
+		return got[len(got)-1]
+	}
+
+	// Two players in the same gameMode with different udemae ranks match into the same 20-player Koopathlon session.
+	a := submit(1, "u-koopa-1", "BqP20MatchmakingConfigs", 10, 1)
+	b := submit(2, "u-koopa-2", "BqP20MatchmakingConfigs", 10, 5)
+	if a.GetGameSession().GetName() != b.GetGameSession().GetName() {
+		t.Fatalf("same gameMode different udemae split pools: %s vs %s", a.GetGameSession().GetName(), b.GetGameSession().GetName())
+	}
+	if got := a.GetGameSession().GetMaxParticipantCount(); got != 20 {
+		t.Fatalf("BqP20MatchmakingConfigs max=%d, want 20", got)
+	}
+
+	// A player in a different gameMode on the same config gets a separate pool session.
+	c := submit(3, "u-koopa-3", "BqP20MatchmakingConfigs", 11, 1)
+	if c.GetGameSession().GetName() == a.GetGameSession().GetName() {
+		t.Fatalf("different gameMode collided in pool %s", c.GetGameSession().GetName())
+	}
+}

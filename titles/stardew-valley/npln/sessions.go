@@ -397,6 +397,21 @@ func capacityFromConfig(cfg string) int32 {
 	if name == "privateMatchmakingMax2Test" {
 		return 2
 	}
+	// Super Mario Party Jamboree matchmaking configs (verified from v2.4.0 matching00.nro / menu00.nro):
+	// BqP1/P2/P4/P8/P20MatchmakingConfigs and BqP4NoEasePaticipantConfigs (CreateGameSessionCreationTicket
+	// omits max_participant_count on the wire, relying on the config name).
+	switch name {
+	case "BqP1MatchmakingConfigs":
+		return 1
+	case "BqP2MatchmakingConfigs":
+		return 2
+	case "BqP4MatchmakingConfigs", "BqP4NoEasePaticipantConfigs":
+		return 4
+	case "BqP8MatchmakingConfigs":
+		return 8
+	case "BqP20MatchmakingConfigs":
+		return 20
+	}
 	// Splatoon 3 matchmaking configs (verified from v11.3.0 binary):
 	// private_match = 10 (8 players + 2 spectators); join_room_{2,4,8} = 2/4/8;
 	// minigame_config (Tableturf online) = 2; coop_* (Salmon Run/Big Run/Eggstra Work) = 4;
@@ -604,9 +619,11 @@ func searchConfigMatchesSession(searchCfg, sessCfg string) bool {
 }
 
 // propsMismatch checks every requested property against have; empty/NullValue entries act as
-// "any", and an ArrayValue query against a scalar stored property matches any listed element.
-// When ignoreUnmapped is true (IndexedSessionProperties), query keys absent from have are skipped
-// while keys present on have (such as "Gr") still match strictly.
+// "any", an empty StringValue ("") matches an absent key (e.g. Super Mario Party Jamboree's
+// BqGameSessionSearchConfigs passes searchWord="" while newly created sessions omit searchWord
+// until AllowReentry/RecreateSessionFiber stamps one), and an ArrayValue query against a scalar
+// stored property matches any listed element. When ignoreUnmapped is true (IndexedSessionProperties),
+// query keys absent from have are skipped while keys present on have (such as "Gr") still match strictly.
 func propsMismatch(have, want *commonpb.MapValue, ignoreUnmapped bool) (string, string, string, bool) {
 	fields := want.GetFields()
 	if len(fields) == 0 {
@@ -627,8 +644,13 @@ func propsMismatch(have, want *commonpb.MapValue, ignoreUnmapped bool) (string, 
 			continue
 		}
 		hv, exists := haveFields[k]
-		if !exists && ignoreUnmapped {
-			continue
+		if !exists {
+			if ignoreUnmapped {
+				continue
+			}
+			if sv, isStr := v.GetValueType().(*commonpb.Value_StringValue); isStr && sv.StringValue == "" {
+				continue
+			}
 		}
 		if av, isArr := v.GetValueType().(*commonpb.Value_ArrayValue); isArr && len(av.ArrayValue.GetValues()) > 0 && hv != nil {
 			if _, haveIsArr := hv.GetValueType().(*commonpb.Value_ArrayValue); !haveIsArr {

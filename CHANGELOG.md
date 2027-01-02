@@ -13,6 +13,12 @@ of truth; this file is the readable summary.
 
 ## Unreleased
 
+- **Super Mario Party Jamboree friend lobbies, room-code joins, public matchmaking, and rankings (`titles/super-mario-party-jamboree/`, `titles/stardew-valley/npln/`, `openpak/prds#568`):**
+  - Match empty `StringValue("")` query filters against absent session properties in `QueryGameSessions` (`propsMismatch`), fixing 0-match results for both Friend lobbies (`SearchSessionFiber`) and Room-code joins (`SearchIdSessionFiber`) where `BqGameSessionSearchConfigs` sends `searchWord=""` while newly created sessions omit `searchWord` (non-empty `searchWord` rooms remain protected).
+  - Honor Jamboree's binary-verified matchmaking capacities (`BqP1MatchmakingConfigs` = 1, `BqP2MatchmakingConfigs` = 2, `BqP4MatchmakingConfigs` / `BqP4NoEasePaticipantConfigs` = 4, `BqP8MatchmakingConfigs` = 8, `BqP20MatchmakingConfigs` = 20) in `capacityFromConfig`.
+  - Enable `Matchmaker: true` on `super-mario-party-jamboree` and scope shared Matchmaker `poolKey` by `gameMode` (without splitting on `udemae` rank), unblocking Worldwide / Koopathlon / Bowser Kaboom Squad / Minigame Bay online matchmaking.
+  - Register `nn.npln.leaderboard.v1.LeaderboardService` (`UpdateHolder`, `RegisterScore`, `BrowseLeaderboard`) on `super-mario-party-jamboree` with Postgres `npln.blobs` persistence (`jamboree_leaderboards`), atomic file fallback, and account erasure.
+
 - **Splatoon 3 Salmon Run (`coop_*`) low-population partial-fill fallback (`titles/stardew-valley/npln/`, `titles/splatoon-3/`, `openpak/prds#890`):**
   - Added `Options.CoopPartialWait` to the shared NPLN `Matchmaker` (wired on `splatoon-3` via `NPLN_COOP_PARTIAL_WAIT`, default `45s`; `0`/`false`/`no`/`off` disables). When a public Salmon Run queue (`coop_regular_config`, `coop_bigrun_config`, `coop_team_contest_config`) has 1–3 players waiting for `CoopPartialWait` without filling all 4 seats, the matchmaker launches a version-isolated partial shift instead of timing out at `180 s`. Full 4-player shifts still launch immediately, and public Versus configs (`regular_match_config`, `bankara_*`, `x_match_*`, `fest_*`, `league_*`) continue to wait for all 8 players.
 
