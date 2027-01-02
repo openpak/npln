@@ -467,7 +467,11 @@ func typeUnary(ctx context.Context, req any, info *grpc.UnaryServerInfo, h grpc.
 		redact.Seg(mdGet(ctx, "uid")), redact.Has(mdGet(ctx, "authorization")))
 	resp, err := h(ctx, req)
 	if err != nil {
-		log.Printf("[RPC] %s -> ERROR code=%s", info.FullMethod, status.Code(err))
+		if code := status.Code(err); code == codes.NotFound {
+			log.Printf("[RPC] %s -> status code=%s", info.FullMethod, code)
+		} else {
+			log.Printf("[RPC] %s -> ERROR code=%s", info.FullMethod, code)
+		}
 	}
 	return resp, err
 }
@@ -486,7 +490,11 @@ func typeStream(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, h gr
 	log.Printf("[RPC] %s (%s)", info.FullMethod, kind)
 	err := h(srv, ss)
 	if err != nil {
-		log.Printf("[RPC] %s -> ERROR code=%s", info.FullMethod, status.Code(err))
+		if code := status.Code(err); code == codes.NotFound {
+			log.Printf("[RPC] %s -> status code=%s", info.FullMethod, code)
+		} else {
+			log.Printf("[RPC] %s -> ERROR code=%s", info.FullMethod, code)
+		}
 	}
 	return err
 }
